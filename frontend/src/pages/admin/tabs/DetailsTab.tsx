@@ -102,7 +102,7 @@ export function DetailsTab({ course, settings, onSaved, onContinue }: {
           <label htmlFor="d-difficulty">Difficulty</label>
           <select id="d-difficulty" value={form.difficulty}
                   onChange={(e) => set('difficulty', e.target.value)}>
-            {(settings?.difficulties ?? ['Foundation', 'Intermediate', 'Advanced']).map((d) => (
+            {(settings?.difficulties ?? ['Foundation', 'Intermediate', 'Advanced', 'Explorer', 'Associate', 'Practitioner', 'Champion']).map((d) => (
               <option key={d}>{d}</option>
             ))}
           </select>

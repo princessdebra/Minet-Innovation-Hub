@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { BadgeCheck, Search, ShieldAlert } from 'lucide-react';
 import { useApi } from '../api/client';
 import { formatDate, type VerifyResponse } from '../api/lms';
-import { PageHeader } from '../components/PageHeader';
+import logo from '../assets/minet-logo-stacked.png';
 import { ErrorMsg, Loading } from '../components/Bits';
 
 export function VerifyCertificate() {
@@ -14,9 +14,11 @@ export function VerifyCertificate() {
     code ? `/lms/certificates/verify/${encodeURIComponent(code)}` : null);
 
   return (
-    <>
-      <PageHeader title="Verify a certificate"
-                  subtitle="Check that a Minet Innovation Hub certificate is genuine." />
+    <div className="auth auth--top">
+      <div className="auth__wide">
+        <img className="auth__logo" src={logo} alt="Minet, Centre for Innovation and Analytics" />
+        <h1 className="auth__title">Verify a certificate</h1>
+        <p className="muted auth__intro">Check that a Minet Innovation Hub certificate is genuine. No account needed.</p>
 
       <section className="card verify">
         <form className="verify__form" onSubmit={(e) => {
@@ -73,6 +75,8 @@ export function VerifyCertificate() {
           </div>
         )}
       </section>
-    </>
+        <p className="small auth__foot"><Link to="/" className="linkbtn">Go to the Innovation Hub</Link></p>
+      </div>
+    </div>
   );
 }

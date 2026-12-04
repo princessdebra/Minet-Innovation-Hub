@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
@@ -21,6 +21,7 @@ from ..lms_serializers import (asset_brief, certificate_payload, course_card,
 from ..lms_services import (completion_blockers, course_lessons, get_or_create_enrollment,
                             issue_certificate_if_earned, mark_lesson_complete,
                             mark_lesson_started, recalculate_progress, verification_url)
+from ..academy_activity import log_progress, snapshot
 from ..security import get_current_user, require_permission
 
 router = APIRouter(prefix="/api/lms", tags=["lms-learning"])
@@ -156,11 +157,13 @@ def course_detail(course_id: int, db: Session = Depends(get_db), user=Depends(ge
 
 
 @router.post("/courses/{course_id}/enrol", status_code=201)
-def enrol(course_id: int, db: Session = Depends(get_db),
+def enrol(course_id: int, request: Request, db: Session = Depends(get_db),
           user=Depends(require_permission("course:enrol"))):
     course = _published_course(db, course_id)
+    before = snapshot(db, user.id, course.id)
     enrollment = get_or_create_enrollment(db, user, course)
     recalculate_progress(db, enrollment, course)
+    log_progress(db, request, user, course, before, enrollment=enrollment)
     db.commit()
     return enrollment_payload(enrollment)
 
@@ -170,10 +173,13 @@ def enrol(course_id: int, db: Session = Depends(get_db),
 # ---------------------------------------------------------------------------
 
 @router.get("/lessons/{lesson_id}")
-def get_lesson(lesson_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+def get_lesson(lesson_id: int, request: Request, db: Session = Depends(get_db),
+               user=Depends(get_current_user)):
     lesson, course = _lesson_in_published_course(db, lesson_id)
+    before = snapshot(db, user.id, course.id)
     enrollment = get_or_create_enrollment(db, user, course)
     mark_lesson_started(db, enrollment, lesson)
+    log_progress(db, request, user, course, before, enrollment=enrollment)
     db.commit()
 
     lessons = course_lessons(db, course.id)
@@ -206,14 +212,17 @@ class CompleteIn(BaseModel):
 
 
 @router.post("/lessons/{lesson_id}/complete")
-def complete_lesson(lesson_id: int, payload: CompleteIn, db: Session = Depends(get_db),
+def complete_lesson(lesson_id: int, payload: CompleteIn, request: Request, db: Session = Depends(get_db),
                     user=Depends(require_permission("learning:progress"))):
     lesson, course = _lesson_in_published_course(db, lesson_id)
+    before = snapshot(db, user.id, course.id, lesson.id)
     enrollment = get_or_create_enrollment(db, user, course)
     row, unmet = mark_lesson_complete(db, user, enrollment, lesson,
                                       seconds_spent=payload.seconds_spent)
     recalculate_progress(db, enrollment, course)
     certificate = issue_certificate_if_earned(db, user, course, enrollment)
+    log_progress(db, request, user, course, before, enrollment=enrollment, lesson=lesson,
+                 lesson_status=row.status, certificate=certificate)
     db.commit()
     return {
         "lesson_id": lesson.id,

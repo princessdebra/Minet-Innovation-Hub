@@ -68,11 +68,13 @@ export function Home() {
           {lb.data && (
             <>
               <LeaderTable data={lb.data} />
-              <div className="leaders__me">
-                <span className="leaders__me-init">{lb.data.me.initials}</span>
-                <span>Your contribution • <strong>{lb.data.me.name}</strong></span>
-                <strong className="leaders__me-sum">{lb.data.me.summary}</strong>
-              </div>
+              {lb.data.me && (
+                <div className="leaders__me">
+                  <span className="leaders__me-init">{lb.data.me.initials}</span>
+                  <span>Your contribution • <strong>{lb.data.me.name}</strong></span>
+                  <strong className="leaders__me-sum">{lb.data.me.summary}</strong>
+                </div>
+              )}
               <div className="leaders__foot">
                 <CtaLink to="/leaderboard" caps={false}>View full leaderboard</CtaLink>
                 <span className="small muted">Learning and ideas are ranked separately.</span>

@@ -11,7 +11,8 @@ import io
 import zipfile
 
 import pytest
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # noqa: F401
+from helpers import ALEX, admin_client, login
 
 from app.db import SessionLocal
 from app.main import app
@@ -19,7 +20,7 @@ from app.lms_models import (Assessment, AssessmentAttempt, Certificate, ContentB
                             Course, CourseModule, Enrollment, Lesson, LessonProgress,
                             MediaAsset)
 
-client = TestClient(app)
+client = admin_client()
 ADMIN = "/api/lms/admin"
 
 
@@ -582,10 +583,11 @@ def test_settings_reports_integration_capabilities_honestly():
 # ---------------------------------------------------------------------------
 
 def test_original_learning_paths_still_work():
-    detail = client.get("/api/learning/paths/1")
+    alex = login(*ALEX)          # the seeded learner with a path in progress
+    detail = alex.get("/api/learning/paths/1")
     assert detail.status_code == 200
     assert detail.json()["modules_total"] == 5
-    assert client.get("/api/learning").json()["continue"] is not None
+    assert alex.get("/api/learning").json()["continue"] is not None
 
 
 def test_learner_dashboard_endpoint_works_on_this_database(course):

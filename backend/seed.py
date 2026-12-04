@@ -1,10 +1,11 @@
 """Dummy data for the POC. Everything here is illustrative, as the wireframe states."""
+import os
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import (Challenge, CommunityMember, Experiment, Horizon, Idea, ImpactMetric,
+from app.models import (ActivityLog, Challenge, CommunityMember, Experiment, Horizon, Idea, ImpactMetric,
                         InnovationType, LearningModule, LearningPath, LibraryItem,
                         PortfolioStat, Stage, User, UserPathProgress)
 
@@ -166,13 +167,36 @@ LIBRARY = {
 }
 
 
+ADMIN_NAME = os.getenv("ADMIN_NAME", "Super Admin")
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "admin@example.com").lower()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "Admin2026Minet")
+DEMO_PASSWORD = os.getenv("DEMO_USER_PASSWORD", "Innovate2026")
+# Everyone else is an Employee. Two colleagues are Innovation admins and there is one IT admin,
+# so every role can be tried. ADMIN_EMAIL is the Super admin.
+DEMO_ROLES = {"Peter Mutua": "InnovationAdmin", "Amina Hassan": "InnovationAdmin"}
+IT_ADMIN_NAME = "IT Admin"
+IT_ADMIN_EMAIL = os.getenv("IT_ADMIN_EMAIL", "it.admin@example.com").lower()
+
+
 def seed(db: Session) -> None:
+    from app.security import hash_password
+    NOW = datetime.now().replace(microsecond=0)
+    demo_hash = hash_password(DEMO_PASSWORD)  # one hash shared by the dummy users
     horizons = {n: Horizon(name=n, description=d, short_description=s, sort_order=i)
                 for i, (n, d, s) in enumerate(HORIZONS, 1)}
     types = {n: InnovationType(name=n, short_description=d, sort_order=i)
              for i, (n, d) in enumerate(TYPES, 1)}
     stages = {n: Stage(name=n, description=d, sort_order=i) for i, (n, d) in enumerate(STAGES, 1)}
-    users = {n: User(name=n, initials=i, email=n.lower().replace(" ", ".") + "@example.com", role="Employee")
+    admin = User(name=ADMIN_NAME, initials="".join(w[0] for w in ADMIN_NAME.split()[:2]).upper(),
+                 email=ADMIN_EMAIL, role="SuperAdmin", password_hash=hash_password(ADMIN_PASSWORD),
+                 must_change_password=True)
+    db.add(admin)
+    db.flush()
+    db.add(User(name=IT_ADMIN_NAME, initials="IT", email=IT_ADMIN_EMAIL, role="ITAdmin",
+                password_hash=demo_hash, created_by_id=admin.id))
+    users = {n: User(name=n, initials=i, email=n.lower().replace(" ", ".") + "@example.com",
+                     role=DEMO_ROLES.get(n, "Employee"),
+                     password_hash=demo_hash, created_by_id=admin.id)
              for n, i in USERS}
     db.add_all([*horizons.values(), *types.values(), *stages.values(), *users.values()])
     db.flush()
@@ -209,7 +233,7 @@ def seed(db: Session) -> None:
         evidence="Illustrative: service teams report frequent status requests.",
         next_label="Next action", next_text="Review customer insight",
         challenge_id=challenge_ids["Improve claims experience"], is_illustrative=True,
-        created_at=datetime(2026, 10, 6, 9, 30), submitted_at=datetime(2026, 10, 6, 9, 30))
+        created_at=NOW - timedelta(days=21, hours=3), submitted_at=NOW - timedelta(days=21, hours=3))
     new_idea(
         alex, title="Customer onboarding checklist", status="Needs clarification", stage_id=stages["Assess"].id,
         horizon_id=horizons["Adjacent"].id, type_names=["Channel", "Network"],
@@ -220,7 +244,7 @@ def seed(db: Session) -> None:
         next_label="Next action", next_text="Clarify partner onboarding insight",
         action_label="Clarify customer onboarding insight",
         challenge_id=challenge_ids["Smarter distribution"], is_illustrative=True,
-        created_at=datetime(2026, 10, 14, 11, 0), submitted_at=datetime(2026, 10, 14, 11, 0))
+        created_at=NOW - timedelta(days=12, hours=2), submitted_at=NOW - timedelta(days=12, hours=2))
 
     notes = {
         "Strategic alignment": "Core claims experience",
@@ -265,7 +289,7 @@ def seed(db: Session) -> None:
             is_draft, is_dup = k >= submitted and k < submitted + drafts, k >= submitted + drafts
             status = "Draft" if is_draft else statuses[k % 4]
             stage = "Source" if status in ("Draft", "Submitted") else "Assess"
-            created = datetime(2026, 10, 1) + timedelta(days=(n * 3) % 38, hours=n % 9)
+            created = NOW - timedelta(days=(n * 5) % 40, hours=n % 9)
             new_idea(owner, title=title, status=status, stage_id=stages[stage].id,
                      horizon_id=horizons[htypes[n % 3]].id,
                      type_names=list({TYPES[n % 10][0], TYPES[(n * 3) % 10][0]}),
@@ -290,12 +314,14 @@ def seed(db: Session) -> None:
     # Alex: path 1 is 2 of 5 modules (40%); path 6 completed (1 completed path)
     db.add(UserPathProgress(user_id=alex.id, path_id=paths[0].id, completed_modules=2))
     db.add(UserPathProgress(user_id=alex.id, path_id=paths[5].id, completed_modules=len(paths[5].modules),
-                            completed_at=datetime(2026, 10, 20, 15, 0)))
-    for name, (done, *_rest) in COLLEAGUES.items():
-        for path in paths[:done]:
+                            completed_at=NOW - timedelta(days=18)))
+    completed_events = [(alex.id, paths[5], NOW - timedelta(days=18))]
+    for ci, (name, (done, *_rest)) in enumerate(COLLEAGUES.items()):
+        for k, path in enumerate(paths[:done]):
+            when = NOW - timedelta(days=1 + (ci * 3 + k * 2) % 25, hours=k + 2)
+            completed_events.append((users[name].id, path, when))
             db.add(UserPathProgress(user_id=users[name].id, path_id=path.id,
-                                    completed_modules=len(path.modules),
-                                    completed_at=datetime(2026, 10, 25, 10, 0)))
+                                    completed_modules=len(path.modules), completed_at=when))
     for name in ("Wanjiku Otieno", "Brian Kamau", "Faith Njeri"):
         db.add(CommunityMember(user_id=users[name].id))
 
@@ -313,4 +339,56 @@ def seed(db: Session) -> None:
     for cat, items in LIBRARY.items():
         for j, (t, kind, s) in enumerate(items, 1):
             db.add(LibraryItem(category=cat, title=t, kind=kind, summary=s, sort_order=j))
+    db.flush()
+    seed_activity(db, NOW, admin, users, completed_events)
     db.commit()
+
+
+def seed_activity(db: Session, NOW: datetime, admin: User, users: dict, completed_events: list) -> None:
+    """Believable history so the admin console is not empty on first run."""
+    def log(user, when, action, summary, entity_type=None, entity_id=None):
+        db.add(ActivityLog(user_id=user.id, actor_email=user.email, action=action,
+                           category=action.split(".")[0], summary=summary, entity_type=entity_type,
+                           entity_id=entity_id, ip=f"10.0.0.{20 + user.id}", created_at=when))
+
+    for u in users.values():
+        log(admin, NOW - timedelta(days=45, hours=u.id % 5), "admin.user_created",
+            f"Created user account for {u.name} ({u.email})", "user", u.id)
+
+    # Sign-ins over the last two weeks. Linet Achieng is deliberately inactive.
+    counts = [9, 11, 10, 8, 6, 7, 5, 4, 3]
+    for idx, u in enumerate(users.values()):
+        if u.name == "Linet Achieng":
+            u.last_login_at = NOW - timedelta(days=30)
+            log(u, u.last_login_at, "auth.login", "Signed in")
+            continue
+        n = counts[idx % len(counts)]
+        latest = None
+        for k in range(n):
+            when = NOW - timedelta(days=int(k * 13 / max(n - 1, 1)), hours=(idx * 3 + k * 5) % 9 + 1)
+            log(u, when, "auth.login", "Signed in")
+            latest = when if latest is None or when > latest else latest
+        u.last_login_at = latest
+    log(admin, NOW - timedelta(hours=2), "auth.login", "Signed in")
+    admin.last_login_at = NOW - timedelta(hours=2)
+    db.add(ActivityLog(user_id=None, actor_email="m.otieno@example.com", action="auth.login_failed",
+                       category="auth", summary="Failed sign-in for m.otieno@example.com",
+                       ip="10.0.0.99", created_at=NOW - timedelta(hours=5)))
+
+    for idea in db.scalars(select(Idea)):
+        if idea.is_duplicate:
+            continue
+        if idea.status == "Draft":
+            log(idea.owner, idea.created_at, "idea.draft_saved", f'Saved draft "{idea.title}"', "idea", idea.id)
+        else:
+            log(idea.owner, idea.submitted_at or idea.created_at, "idea.submitted",
+                f'Submitted idea "{idea.title}" ({idea.reference_id})', "idea", idea.id)
+    for uid, path, when in completed_events:
+        log(db.get(User, uid), when, "learning.path_completed",
+            f'Completed learning path "{path.title}"', "learning_path", path.id)
+    alex = users["Alex Mwangi"]
+    for n, days in ((1, 4), (2, 2)):
+        log(alex, NOW - timedelta(days=days), "learning.module_completed",
+            f'Completed module {n} of 5 in "Understand customer needs and opportunities"', "learning_path", 1)
+    for name in ("Wanjiku Otieno", "Brian Kamau", "Faith Njeri"):
+        log(users[name], NOW - timedelta(days=6), "community.joined", "Joined the innovation community")

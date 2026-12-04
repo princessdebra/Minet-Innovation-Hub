@@ -3,6 +3,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from .models import Idea, LearningPath, User, UserPathProgress
+from .security import IT_ADMIN_ROLE, SUPER_ADMIN_ROLE
 
 
 def progress_map(db: Session, user: User) -> dict[int, UserPathProgress]:
@@ -46,7 +47,7 @@ def leaderboard_rows(db: Session, tab: str) -> list[dict]:
         .group_by(Idea.owner_id)).all())
     rows = [{"user_id": u.id, "name": u.name, "initials": u.initials,
              "completed_paths": completed.get(u.id, 0), "ideas_submitted": ideas.get(u.id, 0)}
-            for u in db.scalars(select(User))]
+            for u in db.scalars(select(User).where(User.role.not_in((SUPER_ADMIN_ROLE, IT_ADMIN_ROLE)), User.is_active.is_(True)))]
     key = "completed_paths" if tab == "learning" else "ideas_submitted"
     rows.sort(key=lambda r: (-r[key], r["name"]))
     for rank, r in enumerate(rows, 1):

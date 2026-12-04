@@ -17,7 +17,8 @@ from __future__ import annotations
 import json
 
 import pytest
-from fastapi.testclient import TestClient
+from fastapi.testclient import TestClient  # noqa: F401
+from helpers import admin_client
 from sqlalchemy import select
 
 from app.db import SessionLocal
@@ -34,7 +35,7 @@ from app.storage import get_storage
 from tests import maic_fixtures as fx
 from tests.test_lms import _delete_course
 
-client = TestClient(app)
+client = admin_client()
 
 
 # ---------------------------------------------------------------------------

@@ -17,7 +17,8 @@ def search(q: str = Query("", max_length=80), db: Session = Depends(get_db), use
         return {"results": []}
     like = f"%{q}%"
     out = []
-    for c in db.scalars(select(Challenge).where(or_(Challenge.title.ilike(like), Challenge.how_might_we.ilike(like)))
+    for c in db.scalars(select(Challenge).where(Challenge.approval_status == "Approved",
+                                                or_(Challenge.title.ilike(like), Challenge.how_might_we.ilike(like)))
                         .order_by(Challenge.sort_order).limit(3)):
         out.append({"type": "Challenge", "title": c.title, "subtitle": c.horizon.name, "path": f"/explore/{c.id}"})
     for i in db.scalars(select(Idea).where(Idea.owner_id == user.id, Idea.is_duplicate.is_(False),

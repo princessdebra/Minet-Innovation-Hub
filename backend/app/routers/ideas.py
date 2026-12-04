@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..activity import record
 from ..constants import HORIZON_CHOICES
 from ..db import get_db
 from ..models import Challenge, Experiment, Horizon, Idea, InnovationType, Stage
@@ -52,7 +53,8 @@ def validate(p: IdeaIn, db: Session) -> dict[str, str]:
         found = db.scalars(select(InnovationType.id).where(InnovationType.id.in_(p.type_ids))).all()
         if len(set(found)) != len(set(p.type_ids)):
             errors["type_ids"] = "One or more innovation types are not valid."
-    if p.challenge_id and not db.get(Challenge, p.challenge_id):
+    if p.challenge_id and not db.scalar(select(Challenge.id).where(
+            Challenge.id == p.challenge_id, Challenge.approval_status == "Approved")):
         errors["challenge_id"] = "That challenge does not exist."
     return errors
 
@@ -107,7 +109,8 @@ def get_idea(idea_id: int, db: Session = Depends(get_db), user=Depends(get_curre
 
 
 @router.post("/ideas", status_code=201)
-def create_idea(payload: IdeaIn, db: Session = Depends(get_db), user=Depends(require_permission("idea:create"))):
+def create_idea(payload: IdeaIn, request: Request, db: Session = Depends(get_db),
+                user=Depends(require_permission("idea:create"))):
     errors = validate(payload, db)
     if errors:
         raise HTTPException(422, {"errors": errors})
@@ -119,12 +122,15 @@ def create_idea(payload: IdeaIn, db: Session = Depends(get_db), user=Depends(req
     db.flush()
     if payload.submit:
         finalize(idea, None)
+        record(db, request, user, "idea.submitted", f'Submitted idea "{idea.title}" ({idea.reference_id})', "idea", idea.id)
+    else:
+        record(db, request, user, "idea.draft_saved", f'Saved draft "{idea.title}"', "idea", idea.id)
     db.commit()
     return {"id": idea.id, "status": idea.status, "reference_id": idea.reference_id}
 
 
 @router.put("/ideas/{idea_id}")
-def update_idea(idea_id: int, payload: IdeaIn, db: Session = Depends(get_db),
+def update_idea(idea_id: int, payload: IdeaIn, request: Request, db: Session = Depends(get_db),
                 user=Depends(require_permission("idea:update"))):
     idea = _owned(db, idea_id, user)
     if idea.status not in ("Draft", "Needs clarification"):
@@ -136,15 +142,21 @@ def update_idea(idea_id: int, payload: IdeaIn, db: Session = Depends(get_db),
     apply(idea, payload, db)
     if payload.submit:
         finalize(idea, previous)
+        action = "idea.resubmitted" if previous == "Needs clarification" else "idea.submitted"
+        record(db, request, user, action, f'Submitted idea "{idea.title}" ({idea.reference_id})', "idea", idea.id)
+    else:
+        record(db, request, user, "idea.draft_saved", f'Saved draft "{idea.title}"', "idea", idea.id)
     db.commit()
     return {"id": idea.id, "status": idea.status, "reference_id": idea.reference_id}
 
 
 @router.delete("/ideas/{idea_id}", status_code=204)
-def delete_idea(idea_id: int, db: Session = Depends(get_db), user=Depends(require_permission("idea:delete"))):
+def delete_idea(idea_id: int, request: Request, db: Session = Depends(get_db),
+                user=Depends(require_permission("idea:delete"))):
     idea = _owned(db, idea_id, user)
     if idea.status != "Draft":
         raise HTTPException(409, "Only drafts can be deleted.")
+    record(db, request, user, "idea.draft_deleted", f'Deleted draft "{idea.title}"', "idea", idea.id)
     db.delete(idea)
     db.commit()
 

@@ -267,7 +267,7 @@ def my_opportunities(db: Session = Depends(get_db), user: User = Depends(get_cur
     my_horizons = set(db.scalars(select(Idea.horizon_id).where(Idea.owner_id == user.id,
                                                                Idea.horizon_id.is_not(None))))
     items = []
-    for ch in db.scalars(select(Challenge).where(Challenge.status == "OPEN")
+    for ch in db.scalars(select(Challenge).where(Challenge.status == "OPEN", Challenge.approval_status == "Approved")
                          .order_by(Challenge.sort_order)):
         if ch.closes_at and ch.closes_at <= now:
             continue
@@ -300,7 +300,8 @@ def my_opportunities(db: Session = Depends(get_db), user: User = Depends(get_cur
 @router.post("/challenges/{challenge_id}/view", status_code=204)
 def challenge_viewed(challenge_id: int, db: Session = Depends(get_db),
                      user: User = Depends(get_current_user)):
-    if not db.get(Challenge, challenge_id):
+    if not db.scalar(select(Challenge.id).where(Challenge.id == challenge_id,
+                                                Challenge.approval_status == "Approved")):
         raise HTTPException(404, "Challenge not found.")
     # One view event per challenge per user: enough for the "still thinking?" nudge.
     events.record(db, user.id, "challenge_viewed", "challenge", challenge_id)

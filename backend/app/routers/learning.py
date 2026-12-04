@@ -1,11 +1,12 @@
 from datetime import datetime
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from ..activity import record
 from ..constants import MENTOR_AREAS
 from ..db import get_db
 from ..models import (CommunityMember, Experiment, InnovationType, LearningPath, MentorRequest,
@@ -62,7 +63,7 @@ def get_path(path_id: int, db: Session = Depends(get_db), user=Depends(get_curre
 
 
 @router.post("/learning/paths/{path_id}/complete-next")
-def complete_next(path_id: int, db: Session = Depends(get_db),
+def complete_next(path_id: int, request: Request, db: Session = Depends(get_db),
                   user=Depends(require_permission("learning:progress"))):
     path = db.get(LearningPath, path_id)
     if not path:
@@ -74,20 +75,25 @@ def complete_next(path_id: int, db: Session = Depends(get_db),
     total = len(path.modules)
     if prog.completed_modules < total:
         prog.completed_modules += 1
+        record(db, request, user, "learning.module_completed",
+               f'Completed module {prog.completed_modules} of {total} in "{path.title}"', "learning_path", path.id)
     if prog.completed_modules >= total and not prog.completed_at:
         prog.completed_at = datetime.now()
+        record(db, request, user, "learning.path_completed", f'Completed learning path "{path.title}"',
+               "learning_path", path.id)
     db.commit()
     return _detail(db, path, user)
 
 
 @router.post("/learning/paths/{path_id}/reset")
-def reset_path(path_id: int, db: Session = Depends(get_db),
+def reset_path(path_id: int, request: Request, db: Session = Depends(get_db),
                user=Depends(require_permission("learning:progress"))):
     path = db.get(LearningPath, path_id)
     if not path:
         raise HTTPException(404, "Learning path not found")
     prog = db.get(UserPathProgress, (user.id, path.id))
     if prog:
+        record(db, request, user, "learning.path_reset", f'Reset progress on "{path.title}"', "learning_path", path.id)
         db.delete(prog)
         db.commit()
     return _detail(db, path, user)
@@ -99,12 +105,14 @@ class MentorIn(BaseModel):
 
 
 @router.post("/mentor-requests", status_code=201)
-def request_mentor(payload: MentorIn, db: Session = Depends(get_db),
+def request_mentor(payload: MentorIn, request: Request, db: Session = Depends(get_db),
                    user=Depends(require_permission("mentor:request"))):
     if payload.area not in MENTOR_AREAS:
         raise HTTPException(422, {"errors": {"area": "Choose one of the listed areas."}})
     req = MentorRequest(user_id=user.id, area=payload.area, message=(payload.message or "").strip() or None)
     db.add(req)
+    db.flush()
+    record(db, request, user, "mentor.requested", f"Requested a mentor connection ({req.area})", "mentor_request", req.id)
     db.commit()
     return {"id": req.id, "status": req.status, "area": req.area}
 
@@ -123,17 +131,21 @@ def community(db: Session = Depends(get_db), user=Depends(get_current_user)):
 
 
 @router.post("/community/join")
-def join_community(db: Session = Depends(get_db), user=Depends(require_permission("community:join"))):
+def join_community(request: Request, db: Session = Depends(get_db),
+                   user=Depends(require_permission("community:join"))):
     if not db.get(CommunityMember, user.id):
         db.add(CommunityMember(user_id=user.id))
+        record(db, request, user, "community.joined", "Joined the innovation community")
         db.commit()
     return _community(db, user)
 
 
 @router.post("/community/leave")
-def leave_community(db: Session = Depends(get_db), user=Depends(require_permission("community:join"))):
+def leave_community(request: Request, db: Session = Depends(get_db),
+                    user=Depends(require_permission("community:join"))):
     member = db.get(CommunityMember, user.id)
     if member:
+        record(db, request, user, "community.left", "Left the innovation community")
         db.delete(member)
         db.commit()
     return _community(db, user)

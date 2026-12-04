@@ -271,7 +271,7 @@ def _job(db: Session, job_id: int) -> MediaJob:
 
 @router.post("/media-jobs/{job_id}/approve")
 def approve_media_job(job_id: int, db: Session = Depends(get_db),
-                      user=Depends(require_permission("course:publish"))):
+                      user=Depends(require_permission("spend:approve"))):   # billable: Super admin only
     try:
         return job_payload(media.approve(db, _job(db, job_id), user.id))
     except media.MediaRequestError as exc:
@@ -280,7 +280,7 @@ def approve_media_job(job_id: int, db: Session = Depends(get_db),
 
 @router.post("/media-jobs/{job_id}/reject")
 def reject_media_job(job_id: int, db: Session = Depends(get_db),
-                     _=Depends(require_permission("course:publish"))):
+                     _=Depends(require_permission("spend:approve"))):
     job = _job(db, job_id)
     if job.status != "pending_approval":
         raise HTTPException(409, "Only a request awaiting approval can be rejected.")

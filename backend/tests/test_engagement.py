@@ -124,6 +124,10 @@ class World:
         db.query(Course).filter(Course.id.in_(cids or [-1])).delete(synchronize_session=False)
         db.query(Challenge).filter(Challenge.id.in_([c.id for c in self.challenges] or [-1])) \
             .delete(synchronize_session=False)
+        # Signing in (as_user) leaves sessions and audit rows behind; they point at the users.
+        from app.models import ActivityLog, AuthSession
+        for model in (AuthSession, ActivityLog):
+            db.query(model).filter(model.user_id.in_(uids or [-1])).delete(synchronize_session=False)
         db.query(User).filter(User.id.in_(uids or [-1])).delete(synchronize_session=False)
         db.commit()
 
@@ -143,8 +147,20 @@ def cfg():
         return {**eng_settings.get_all(db), "ai": {"enabled": False}}
 
 
+TEST_PASSWORD = "Engage-test-2026x"
+
+
 def as_user(monkeypatch, user):
-    monkeypatch.setenv("POC_USER_EMAIL", user.email)
+    """Sign the shared test client in as this user (the API now needs a real session)."""
+    from app.security import hash_password
+    with SessionLocal() as db:
+        u = db.get(User, user.id)
+        u.password_hash, u.must_change_password, u.is_active = hash_password(TEST_PASSWORD), False, True
+        u.failed_attempts, u.locked_until = 0, None
+        db.commit()
+    client.cookies.clear()
+    r = client.post("/api/auth/login", json={"email": user.email, "password": TEST_PASSWORD})
+    assert r.status_code == 200, r.text
 
 
 def at(day_offset: int, hour: int = 12) -> datetime:
@@ -467,7 +483,7 @@ def test_unsubscribe_link_turns_off_optional_email(world):
 
 
 def test_admin_endpoints_enforce_roles_when_rbac_is_on(world, monkeypatch):
-    employee, admin = world.user(role="Employee"), world.user(role="LearningAdmin")
+    employee, admin = world.user(role="Employee"), world.user(role="InnovationAdmin")
     monkeypatch.setenv("LMS_ENFORCE_ROLES", "true")
     as_user(monkeypatch, employee)
     for path in ("/admin/settings", "/admin/analytics", "/admin/templates"):
@@ -480,7 +496,7 @@ def test_admin_endpoints_enforce_roles_when_rbac_is_on(world, monkeypatch):
 
 
 def test_settings_reject_unsafe_values(world, monkeypatch):
-    as_user(monkeypatch, world.user())
+    as_user(monkeypatch, world.user(role="InnovationAdmin"))
     r = client.put(f"{API}/admin/settings/recommendations", json={"min_co_learners": 1})
     assert r.status_code == 422 and "privacy" in str(r.json())
     assert client.put(f"{API}/admin/settings/bogus", json={}).status_code == 422
@@ -489,7 +505,7 @@ def test_settings_reject_unsafe_values(world, monkeypatch):
 
 
 def test_template_override_changes_wording_and_reset_restores_it(world, cfg, monkeypatch):
-    u = world.user()
+    u = world.user(role="InnovationAdmin")
     as_user(monkeypatch, u)
     r = client.put(f"{API}/admin/templates/innovation.idea_quiet", json={
         "enabled": True, "title": "Got an idea?", "body": "Tell us what could be better."})
@@ -506,7 +522,7 @@ def test_template_override_changes_wording_and_reset_restores_it(world, cfg, mon
 
 
 def test_admin_test_email_sends_immediately_and_requires_permission(world, monkeypatch):
-    admin, employee = world.user(role="LearningAdmin"), world.user(role="Employee")
+    admin, employee = world.user(role="InnovationAdmin"), world.user(role="Employee")
     monkeypatch.setenv("LMS_ENFORCE_ROLES", "true")
     as_user(monkeypatch, employee)
     assert client.post(f"{API}/admin/test-email").status_code == 403
@@ -518,7 +534,7 @@ def test_admin_test_email_sends_immediately_and_requires_permission(world, monke
 
 def test_admin_can_send_a_sample_of_every_email_type(world, monkeypatch):
     from app.engagement.rules import RULES, SAMPLE_CONTEXT
-    as_user(monkeypatch, world.user())
+    as_user(monkeypatch, world.user(role="InnovationAdmin"))
     r = client.post(f"{API}/admin/test-email?all=true").json()
     emailable = [k for k, rule in RULES.items() if rule.email]
     assert set(emailable) <= set(SAMPLE_CONTEXT)          # every email type has a sample

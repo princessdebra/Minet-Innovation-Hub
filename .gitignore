@@ -8,3 +8,17 @@ backend/.env
 # LMS file storage: uploaded source material, imported media, raw exports.
 # Never commit these -- they can contain client documents.
 backend/var/
+
+# Third-party source material for course building. Never commit or ship.
+backend/course_sources/
+
+# Third-party source files shown as cited downloads in Course 4. Copyright stays with their owners; not for git.
+backend/courses/media/p04/sources/
+
+# Secrets and local-only material. Never commit.
+.env
+.env.*
+!.env.example
+!.env.docker.example
+Dev 2 changes/
+backend/var/

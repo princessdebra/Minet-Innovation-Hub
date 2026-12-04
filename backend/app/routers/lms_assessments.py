@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -20,6 +20,8 @@ from ..lms_serializers import assessment_payload, attempt_payload, certificate_p
 from ..lms_services import (attempts_used, get_or_create_enrollment, grade_attempt,
                             issue_certificate_if_earned, recalculate_progress,
                             verification_url)
+from ..academy_activity import log_progress, snapshot
+from ..activity import record
 from ..security import get_current_user, require_permission
 
 router = APIRouter(prefix="/api/lms", tags=["lms-assessments"])
@@ -84,7 +86,7 @@ class SubmitIn(BaseModel):
 
 
 @router.post("/attempts/{attempt_id}/submit")
-def submit_attempt(attempt_id: int, payload: SubmitIn, db: Session = Depends(get_db),
+def submit_attempt(attempt_id: int, payload: SubmitIn, request: Request, db: Session = Depends(get_db),
                    user=Depends(require_permission("assessment:attempt"))):
     attempt = db.get(AssessmentAttempt, attempt_id)
     if not attempt or attempt.user_id != user.id:
@@ -113,9 +115,15 @@ def submit_attempt(attempt_id: int, payload: SubmitIn, db: Session = Depends(get
     attempt.submitted_at = datetime.now()
     db.flush()
 
+    before = snapshot(db, user.id, course.id)
     enrollment = get_or_create_enrollment(db, user, course)
     recalculate_progress(db, enrollment, course)
     certificate = issue_certificate_if_earned(db, user, course, enrollment)
+    record(db, request, user,
+           "academy.assessment_passed" if attempt.passed else "academy.assessment_failed",
+           f'{"Passed" if attempt.passed else "Did not pass"} "{assessment.title}" '
+           f'({attempt.percent}%, attempt {attempt.attempt_number})', "assessment", assessment.id)
+    log_progress(db, request, user, course, before, enrollment=enrollment, certificate=certificate)
     db.commit()
 
     return {

@@ -117,7 +117,7 @@ def compute(db: Session, now: datetime | None = None) -> dict:
         Idea.challenge_id.is_not(None), Idea.submitted_at.is_not(None),
         Idea.is_illustrative.is_(False))) or 0
     open_challenges = db.scalar(select(func.count(Challenge.id)).where(
-        Challenge.status == "OPEN")) or 0
+        Challenge.status == "OPEN", Challenge.approval_status == "Approved")) or 0
     innovation_notes = [n for n in notes if n.category == "innovation"
                         and n.rule != "innovation.idea_thanks"]
     ideas_after_nudge = sum(1 for n in innovation_notes if db.scalar(

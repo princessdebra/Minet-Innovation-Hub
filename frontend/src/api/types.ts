@@ -1,4 +1,9 @@
-export interface User { id: number; name: string; initials: string; role: string; permissions?: string[] }
+export type Role = 'Employee' | 'InnovationAdmin' | 'ITAdmin' | 'SuperAdmin';
+export type Level = 'Explorer' | 'Associate' | 'Practitioner' | 'Champion';
+export interface User {
+  id: number; name: string; initials: string; email: string; role: Role; level?: Level;
+  permissions?: string[]; must_change_password?: boolean;
+}
 export interface Horizon { id: number; name: string; description: string; short_description: string }
 export interface InnovationType { id: number; name: string; short_description: string }
 export interface Stage { id: number; name: string; description: string }
@@ -8,6 +13,7 @@ export interface Reference {
 }
 
 export interface ChallengeCardData {
+  approval_status?: 'Approved' | 'Pending' | 'Rejected';
   id: number; title: string; how_might_we: string; source: string; horizon: string; types: string[];
   sponsor: string; status: string; is_illustrative: boolean; is_featured: boolean;
 }
@@ -46,7 +52,8 @@ export interface LeaderEntry {
 }
 export interface LeaderboardData {
   tab: 'learning' | 'ideas'; period: string; column_label: string; entries: LeaderEntry[];
-  me: { rank: number; name: string; initials: string; value: number; summary: string };
+  /** null for accounts that are not ranked (Innovation admins). */
+  me: { rank: number; name: string; initials: string; value: number; summary: string } | null;
   total: number; note: string;
 }
 export interface PathCard {
@@ -71,3 +78,75 @@ export interface ImpactData {
   library: { slug: string; title: string; description: string; meta: string; cta: string; count: number }[];
 }
 export interface SearchResult { type: string; title: string; subtitle: string; path: string }
+
+/* ---------- Admin console ---------- */
+export interface RoleInfo { value: Role; label: string; description: string }
+export interface AdminUserRow {
+  id: number; name: string; initials: string; email: string; role: Role; level?: Level; is_active: boolean;
+  must_change_password: boolean; locked: boolean; created_at: string | null; last_login_at: string | null;
+  last_activity_at: string | null; ideas_submitted: number; paths_completed: number;
+}
+export interface AdminUsersData { items: AdminUserRow[]; roles: RoleInfo[] }
+export interface ActivityItem {
+  id: number; created_at: string; action: string; category: string; summary: string; entity_type: string | null;
+  entity_id: number | null; ip: string | null; actor_email: string | null;
+  user: { id: number; name: string; initials: string; email: string } | null;
+}
+export interface AdminOverviewData {
+  stats: {
+    users_total: number; users_active: number; admins: number; signed_in_7d: number; never_signed_in: number;
+    logins_24h: number; failed_logins_24h: number; ideas_submitted: number; drafts: number; experiments: number;
+    paths_completed: number; mentor_requests: number;
+    courses_published: number; enrolments: number; certificates_issued: number;
+  };
+  ideas_by_status: { status: string; count: number }[];
+  series: { date: string; logins: number; actions: number }[];
+  top_users: { id: number; name: string; initials: string; count: number }[];
+  inactive_users: { id: number; name: string; last_login_at: string | null }[];
+  inactive_count: number;
+  recent: ActivityItem[];
+}
+export interface AdminUserDetailData {
+  user: AdminUserRow; ideas: (RecordCard & { created_at: string | null })[]; experiments: RecordCard[];
+  learning: { id: number; title: string; percent: number; status: string }[];
+  courses: { id: number; title: string; status: string; percent: number; completed_at: string | null }[];
+  certificates: number; mentor_requests: number;
+  activity: ActivityItem[];
+}
+export interface AdminActivityData {
+  items: ActivityItem[]; total: number; limit: number; offset: number; categories: string[]; actions: string[];
+}
+export interface AdminIdeaRow {
+  id: number; reference_id: string | null; title: string; status: string; stage: string;
+  owner: { id: number; name: string }; horizon: string | null; types: string[]; challenge: string | null;
+  created_at: string | null; submitted_at: string | null;
+}
+export interface AdminIdeaDetail extends IdeaDetail { owner_email: string; created_at: string | null; submitted_at: string | null }
+
+/* ---------- Levels, challenges and security (role features) ---------- */
+export interface LevelPerson {
+  id: number; name: string; email: string; role: Role; level: Level; next_level: Level | null;
+  courses_completed: number; certificates: number; ideas_submitted: number; last_changed: string | null;
+}
+export interface LevelHistoryItem { from: Level; to: Level; reason: string; time: string; by: string | null }
+export interface MyLevel { level: Level; next_level: Level | null; levels: Level[]; history: LevelHistoryItem[] }
+
+export interface ManagedChallenge extends ChallengeCardData {
+  approval_status: 'Approved' | 'Pending' | 'Rejected'; review_note: string | null; background: string | null;
+  success_looks_like: string | null; created_by: string | null; reviewed_by: string | null;
+  reviewed_at: string | null; created_by_id: number | null; opens_at: string | null; closes_at: string | null;
+}
+export interface ManagedChallenges { items: ManagedChallenge[]; pending_count: number; can_approve: boolean; sources: string[] }
+
+export interface SecurityEvent { id: number; time: string; action: string; summary: string; user: string | null; email: string | null; ip: string | null }
+export interface SecurityOverview {
+  failed_24h: number; failed_7d: number; signins_24h: number; password_changes_7d: number; active_sessions: number;
+  must_change_password: number; recent: SecurityEvent[];
+  locked_now: { id: number; name: string; email: string; role: Role; locked_until: string }[];
+  noisy_addresses: { ip: string; failures: number }[];
+}
+export interface SecurityAccount {
+  id: number; name: string; email: string; role: Role; is_active: boolean; locked: boolean; locked_until: string | null;
+  failed_attempts: number; must_change_password: boolean; last_login_at: string | null; active_sessions: number;
+  can_unlock: boolean; can_reset: boolean;
+}

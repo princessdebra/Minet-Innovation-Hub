@@ -20,7 +20,9 @@ from app.media import probe
 from app.storage import get_storage
 from tests.test_lms import _delete_course
 
-client = TestClient(app)
+from helpers import admin_client  # noqa: E402
+
+client = admin_client()   # Super admin: these tests exercise the authoring tools
 ADMIN = "/api/lms/admin"
 needs_ffmpeg = pytest.mark.skipif(not probe.available(), reason="ffmpeg not installed")
 
@@ -226,20 +228,14 @@ def test_reject_and_cancel_send_nothing(lesson, fal):
     assert fal.calls == []
 
 
-def test_only_learning_admins_can_approve_spend(lesson, monkeypatch, fal):
-    from app.models import User
+def test_only_super_admins_can_approve_spend(lesson, monkeypatch, fal):
+    """Billable generation is approved by a Super admin. An Innovation admin can request it, not approve it."""
+    from helpers import PETER, login
     job = _request(lesson).json()
-    monkeypatch.setenv("LMS_ENFORCE_ROLES", "true")
-    with SessionLocal() as db:
-        author = User(name="Course Author", initials="CA", email="author-media@example.com",
-                      role="CourseAuthor")
-        db.add(author); db.commit(); author_id = author.id
-    monkeypatch.setenv("POC_USER_EMAIL", "author-media@example.com")
-    try:
-        assert client.post(f"{ADMIN}/media-jobs/{job['id']}/approve").status_code == 403
-    finally:
-        with SessionLocal() as db:
-            db.query(User).filter_by(id=author_id).delete(); db.commit()
+    peter = login(*PETER)
+    assert peter.post(f"{ADMIN}/media-jobs/{job['id']}/approve").status_code == 403
+    assert peter.post(f"{ADMIN}/media-jobs/{job['id']}/reject").status_code == 403
+    assert client.post(f"{ADMIN}/media-jobs/{job['id']}/reject").status_code == 200   # Super admin
 
 
 # ------------------------------------------------------------------------ upload ----

@@ -255,8 +255,13 @@ a.stat:hover { background: var(--bg); }
 .portfolio__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 14px 18px 0; }
 .portfolio__head h2 { font-size: 14px; font-weight: 600; }
 .portfolio__grid { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 10px; border-top: 1px solid var(--border); }
+.portfolio__cell { position: relative; display: flex; }
+.portfolio__cell + .portfolio__cell .portfolio__item { border-left: 1px solid var(--border); }
+.portfolio__cell:first-child .portfolio__item { border-left: 0; }
+.portfolio__cell .portfolio__item { width: 100%; }
+.portfolio__pop { position: absolute; top: 100%; left: 0; z-index: 30; width: min(440px, 90vw); box-shadow: var(--shadow-float); }
+.portfolio__pop--right { left: auto; right: 0; }
 .portfolio__item { padding: 12px 18px; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--muted); border: 0; border-left: 1px solid var(--border); background: none; text-align: left; font-family: inherit; cursor: pointer; transition: background-color .15s; }
-.portfolio__item:first-child { border-left: 0; }
 .portfolio__item:hover, .portfolio__item:focus-visible { background: var(--red-tint); }
 .portfolio__item strong { color: var(--ink); font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .hmodal { display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; line-height: 1.6; }
@@ -591,8 +596,8 @@ a.path:hover, a.nextpath:hover { box-shadow: var(--shadow-card-hover); }
   .stat:first-child { border-top: 0; }
   .portfolio__grid, .impact__cols, .validation__cols, .rd__cols, .rd__notes { grid-template-columns: 1fr; }
   .stagetrack { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .portfolio__item { border-left: 0; border-top: 1px solid var(--border); }
-  .portfolio__item:first-child { border-top: 0; }
+  .portfolio__cell + .portfolio__cell .portfolio__item { border-left: 0; border-top: 1px solid var(--border); }
+  .portfolio__pop, .portfolio__pop--right { left: 0; right: auto; }
   .stagegate__grid { grid-template-columns: repeat(2, 1fr); }
   .support { flex-direction: column; align-items: flex-start; }
   .typetile strong { width: 130px; }
@@ -611,3 +616,12 @@ a.path:hover, a.nextpath:hover { box-shadow: var(--shadow-card-hover); }
   .choice-row { grid-template-columns: 1fr; }
   .challenge__facts { grid-template-columns: 1fr 1fr; }
 }
+
+/* Academy level card (Learn page) */
+.levelcard { margin: 16px 0; }
+.levelcard__head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.levelcard__steps { display: flex; gap: 8px; list-style: none; padding: 0; margin: 12px 0; flex-wrap: wrap; }
+.levelcard__steps li { flex: 1 1 110px; text-align: center; padding: 8px 10px; border-radius: var(--radius-sm); font-size: 12.5px;
+  background: #f1f5f9; color: var(--muted); border: 1px solid var(--border); }
+.levelcard__steps li.is-done { background: var(--red-tint); color: var(--ink); }
+.levelcard__steps li.is-now { background: var(--red); color: #fff; font-weight: 600; border-color: var(--red); }

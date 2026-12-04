@@ -54,8 +54,45 @@ CREATE TABLE users (
 	initials VARCHAR(4) NOT NULL, 
 	email VARCHAR(160) NOT NULL, 
 	`role` VARCHAR(40) NOT NULL, 
+	password_hash VARCHAR(255), 
+	is_active BOOL NOT NULL, 
+	must_change_password BOOL NOT NULL, 
+	failed_attempts INTEGER NOT NULL, 
+	locked_until DATETIME, 
+	last_login_at DATETIME, 
+	created_at DATETIME NOT NULL DEFAULT (now()), 
+	created_by_id INTEGER, 
 	PRIMARY KEY (id), 
-	UNIQUE (email)
+	UNIQUE (email), 
+	FOREIGN KEY(created_by_id) REFERENCES users (id)
+);
+
+CREATE TABLE activity_log (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	user_id INTEGER, 
+	actor_email VARCHAR(160), 
+	action VARCHAR(60) NOT NULL, 
+	category VARCHAR(30) NOT NULL, 
+	summary VARCHAR(400) NOT NULL, 
+	entity_type VARCHAR(30), 
+	entity_id INTEGER, 
+	ip VARCHAR(45), 
+	created_at DATETIME NOT NULL DEFAULT (now()), 
+	PRIMARY KEY (id), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
+);
+
+CREATE TABLE auth_sessions (
+	id INTEGER NOT NULL AUTO_INCREMENT, 
+	token_hash VARCHAR(64) NOT NULL, 
+	user_id INTEGER NOT NULL, 
+	created_at DATETIME NOT NULL DEFAULT (now()), 
+	expires_at DATETIME NOT NULL, 
+	ip VARCHAR(45), 
+	revoked BOOL NOT NULL, 
+	PRIMARY KEY (id), 
+	UNIQUE (token_hash), 
+	FOREIGN KEY(user_id) REFERENCES users (id)
 );
 
 CREATE TABLE challenges (

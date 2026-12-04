@@ -30,10 +30,10 @@ def home(db: Session = Depends(get_db), user=Depends(get_current_user)):
         actions.append(f"Continue {lead[1].title}")
 
     dates = [e.next_decision_date for e in exps if e.next_decision_date]
-    featured = db.scalar(select(Challenge).where(Challenge.is_featured.is_(True))) or \
-        db.scalar(select(Challenge).order_by(Challenge.sort_order))
-    challenge_count = db.scalar(select(func.count()).select_from(Challenge)
-                                .where(Challenge.is_illustrative.is_(True)))
+    approved = Challenge.approval_status == "Approved"
+    featured = db.scalar(select(Challenge).where(Challenge.is_featured.is_(True), approved)) or \
+        db.scalar(select(Challenge).where(approved).order_by(Challenge.sort_order))
+    challenge_count = db.scalar(select(func.count()).select_from(Challenge).where(approved))
     return {
         "user": user_out(user),
         "tiles": {

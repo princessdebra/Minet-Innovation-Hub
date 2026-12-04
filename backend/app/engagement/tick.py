@@ -138,7 +138,7 @@ def evaluate_user(db: Session, user: User, cfg: dict, now: datetime) -> list[Not
                      f"/learn/courses/{course.id}")
 
     # --- innovation nudges -----------------------------------------------------
-    open_challenges = list(db.scalars(select(Challenge).where(Challenge.status == "OPEN")))
+    open_challenges = list(db.scalars(select(Challenge).where(Challenge.status == "OPEN", Challenge.approval_status == "Approved")))
     my_idea_challenges = set(db.scalars(select(Idea.challenge_id).where(
         Idea.owner_id == user.id, Idea.challenge_id.is_not(None))))
     for ch in open_challenges:

@@ -1,0 +1,67 @@
+{
+  "scenes": [
+    {
+      "kind": "title",
+      "label": "INNOVATION ACADEMY",
+      "heading": "The 5 Whys in one minute",
+      "lines": [
+        "Problem Definition & Root Cause Analysis"
+      ],
+      "secs": 5
+    },
+    {
+      "kind": "body",
+      "label": "WHAT IT IS",
+      "heading": "Ask why, again and again",
+      "lines": [
+        "Start with a problem.",
+        "Ask why it happened.",
+        "Turn each answer into the next question."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "WHERE IT CAME FROM",
+      "heading": "A simple idea from Toyota",
+      "lines": [
+        "Sakichi Toyoda used it at Toyota.",
+        "Five is a guide, not a rule.",
+        "Three to seven whys is normal."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "AN EXAMPLE (ILLUSTRATIVE)",
+      "heading": "A renewal notice went out late",
+      "lines": [
+        "Why? It was not checked in time.",
+        "Why? The checker was away.",
+        "Why? Nobody covers absences."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "SYMPTOM OR ROOT CAUSE?",
+      "heading": "Two kinds of fix",
+      "lines": [
+        "Symptom fix: send this notice today.",
+        "Root cause fix: arrange cover for checks."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "THE RULES",
+      "heading": "Keep it fair and factual",
+      "lines": [
+        "Look at the process, not the person.",
+        "Check each answer with evidence.",
+        "Read it backwards using 'therefore'."
+      ],
+      "secs": 9
+    }
+  ]
+}

@@ -11,11 +11,6 @@ from ..serializers import user_out
 router = APIRouter(prefix="/api", tags=["reference"])
 
 
-@router.get("/health")
-def health():
-    return {"status": "ok"}
-
-
 @router.get("/me")
 def me(user=Depends(get_current_user)):
     return {**user_out(user), "permissions": permissions_for(user)}

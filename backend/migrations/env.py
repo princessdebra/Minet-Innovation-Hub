@@ -12,7 +12,8 @@ from app import models_all  # noqa: F401  (registers every table)
 from app.db import Base, database_url
 
 config = context.config
-config.set_main_option("sqlalchemy.url", database_url())
+# configparser treats "%" as interpolation, and URL-encoded passwords contain it (! becomes %21).
+config.set_main_option("sqlalchemy.url", database_url().replace("%", "%%"))
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)

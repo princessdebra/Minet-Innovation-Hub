@@ -1,0 +1,43 @@
+/* Sidebar in the original (V2) look: dark panel, white logo card, red active item, dark idea tile.
+   Everything is scoped to .sidebar with fixed colours, so no shared design token changes and no
+   other part of the app is affected. Loaded last so it overrides the earlier sidebar rules. */
+:root { --sidebar: 230px; }
+
+.sidebar { background: #222222; color: #dddddd; padding: 20px 14px; border-right: 0; overflow-y: auto; }
+
+.sidebar .sidebar__brand { display: block; background: #fff; border-radius: 12px; padding: 22px 12px; flex: none; }
+.sidebar .sidebar__logo { display: block; width: 100%; height: auto; margin: 0; }
+.sidebar .sidebar__label { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: #aaaaaa; margin: 10px 0 22px 2px; }
+
+.sidebar .nav { display: flex; flex-direction: column; gap: 8px; }
+.sidebar .nav__item { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 12px; white-space: nowrap;
+  border-radius: 8px; color: #dddddd; font-size: 13.5px; font-weight: 400; }
+.sidebar .nav__item svg { color: #bbbbbb; flex: none; }
+.sidebar .nav__item:hover { background: #2d2d2d; color: #dddddd; }
+.sidebar .nav__item.is-active { background: var(--red); color: #fff; font-weight: 600; }
+.sidebar .nav__item.is-active svg { color: #fff; }
+
+/* Administration links sit just above the idea tile, as the admin console link did in V2. */
+.sidebar .sidebar__admin { display: flex; flex-direction: column; gap: 6px; margin-top: auto; margin-bottom: 12px; padding-top: 14px; }
+.sidebar .sidebar__admin-label { font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+  color: #aaaaaa; margin: 0 0 2px 2px; }
+.sidebar .sidebar__admin + .sidebar__cta { margin-top: 0; }
+
+.sidebar .sidebar__cta { margin-top: auto; flex: none; background: #3b3b3b; border: 0; border-radius: 12px; padding: 16px;
+  color: #fff; display: flex; flex-direction: column; gap: 4px; }
+.sidebar .sidebar__cta strong { font-size: 14px; color: #fff; }
+.sidebar .sidebar__cta span { font-size: 12px; color: #cfcfcf; line-height: 1.4; margin: 0; }
+.sidebar .sidebar__cta:hover { background: #454545; }
+
+/* Short screens (small laptops): tighter spacing so the whole sidebar usually fits without scrolling. */
+@media (min-width: 901px) and (max-height: 780px) {
+  .sidebar { padding: 14px 14px; }
+  .sidebar .sidebar__brand { padding: 14px 10px; }
+  .sidebar .sidebar__logo { width: 76%; margin: 0 auto; }
+  .sidebar .sidebar__label { margin: 8px 0 12px 2px; }
+  .sidebar .nav { gap: 4px; }
+  .sidebar .nav__item { height: 38px; }
+  .sidebar .sidebar__admin { gap: 4px; padding-top: 8px; margin-bottom: 8px; }
+  .sidebar .sidebar__cta { padding: 12px 14px; }
+}

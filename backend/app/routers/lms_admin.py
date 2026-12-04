@@ -12,12 +12,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from .. import config
+from ..activity import record
 from ..db import get_db
 from ..importer.archive import ArchiveError, validate_upload_size
 from ..importer.mapper import import_archive
@@ -40,7 +41,7 @@ from ..storage import get_storage, sanitize_filename
 log = logging.getLogger("minet.lms.admin")
 router = APIRouter(prefix="/api/lms/admin", tags=["lms-admin"])
 
-DIFFICULTIES = ["Foundation", "Intermediate", "Advanced"]
+DIFFICULTIES = ["Foundation", "Intermediate", "Advanced", "Explorer", "Associate", "Practitioner", "Champion"]
 SENSITIVITIES = ["public", "internal", "confidential"]
 
 
@@ -188,7 +189,7 @@ def list_courses(status: Optional[str] = None, category: Optional[str] = None,
 
 
 @router.post("/courses", status_code=201)
-def create_course(payload: CourseIn, db: Session = Depends(get_db),
+def create_course(payload: CourseIn, request: Request, db: Session = Depends(get_db),
                   user=Depends(require_permission("course:create"))):
     if payload.difficulty not in DIFFICULTIES:
         raise _invalid({"difficulty": f"Choose one of: {', '.join(DIFFICULTIES)}."})
@@ -209,6 +210,8 @@ def create_course(payload: CourseIn, db: Session = Depends(get_db),
         origin="manual",
     )
     db.add(course)
+    db.flush()
+    record(db, request, user, "admin.course_created", f'Created course "{course.title}"', "course", course.id)
     db.commit()
     return course_admin_payload(course)
 
@@ -300,7 +303,7 @@ class PublishIn(BaseModel):
 
 
 @router.post("/courses/{course_id}/publish")
-def publish_course(course_id: int, payload: PublishIn, db: Session = Depends(get_db),
+def publish_course(course_id: int, payload: PublishIn, request: Request, db: Session = Depends(get_db),
                    user=Depends(require_permission("course:publish"))):
     course = _course(db, course_id)
     errors: dict[str, str] = {}
@@ -353,26 +356,30 @@ def publish_course(course_id: int, payload: PublishIn, db: Session = Depends(get
         course.ai_disclosure = (
             f"Parts of this course were generated with AI and reviewed by "
             f"{user.name} on {datetime.now():%d %B %Y}.")
+    record(db, request, user, "admin.course_published",
+           f'Published course "{course.title}" (version {course.version})', "course", course.id)
     db.commit()
     log.info("Course %s published by user %s (version %s)", course.id, user.id, course.version)
     return course_admin_payload(course, thumbnail=_thumbnail(db, course))
 
 
 @router.post("/courses/{course_id}/unpublish")
-def unpublish_course(course_id: int, db: Session = Depends(get_db),
-                     _=Depends(require_permission("course:publish"))):
+def unpublish_course(course_id: int, request: Request, db: Session = Depends(get_db),
+                     user=Depends(require_permission("course:publish"))):
     course = _course(db, course_id)
     course.status = "awaiting_review" if course.published_at else "draft"
+    record(db, request, user, "admin.course_unpublished", f'Unpublished course "{course.title}"', "course", course.id)
     db.commit()
     return course_admin_payload(course)
 
 
 @router.post("/courses/{course_id}/archive")
-def archive_course(course_id: int, db: Session = Depends(get_db),
-                   _=Depends(require_permission("course:archive"))):
+def archive_course(course_id: int, request: Request, db: Session = Depends(get_db),
+                   user=Depends(require_permission("course:archive"))):
     course = _course(db, course_id)
     course.status = "archived"
     course.archived_at = datetime.now()
+    record(db, request, user, "admin.course_archived", f'Archived course "{course.title}"', "course", course.id)
     db.commit()
     return course_admin_payload(course)
 
@@ -617,7 +624,7 @@ def reorder_blocks(lesson_id: int, payload: ReorderIn, db: Session = Depends(get
 # ---------------------------------------------------------------------------
 
 @router.post("/courses/{course_id}/materials", status_code=201)
-def upload_material(course_id: int, file: UploadFile = File(...),
+def upload_material(course_id: int, request: Request, file: UploadFile = File(...),
                     sensitivity: str = Form("internal"),
                     db: Session = Depends(get_db),
                     user=Depends(require_permission("course:material:upload"))):
@@ -647,6 +654,9 @@ def upload_material(course_id: int, file: UploadFile = File(...),
     material = SourceMaterial(course_id=course.id, asset_id=asset.id,
                               uploaded_by_id=user.id, sensitivity=sensitivity)
     db.add(material)
+    db.flush()
+    record(db, request, user, "admin.material_uploaded",
+           f'Uploaded source material "{filename}" ({sensitivity}) to "{course.title}"', "course", course.id)
     db.commit()
     return material_payload(material)
 
@@ -662,8 +672,8 @@ def list_materials(course_id: int, db: Session = Depends(get_db),
 
 
 @router.delete("/materials/{material_id}", status_code=204)
-def delete_material(material_id: int, db: Session = Depends(get_db),
-                    _=Depends(require_permission("course:material:upload"))):
+def delete_material(material_id: int, request: Request, db: Session = Depends(get_db),
+                    user=Depends(require_permission("course:material:upload"))):
     material = db.get(SourceMaterial, material_id)
     if not material or material.deleted_at:
         raise HTTPException(404, "Material not found")
@@ -672,6 +682,8 @@ def delete_material(material_id: int, db: Session = Depends(get_db),
     if asset:
         asset.deleted_at = datetime.now()
         get_storage().delete(asset.storage_key)
+        record(db, request, user, "admin.material_deleted",
+               f'Deleted source material "{asset.original_filename}"', "course", material.course_id)
     db.commit()
 
 
@@ -687,7 +699,7 @@ class GenerateIn(BaseModel):
 
 
 @router.post("/courses/{course_id}/generate", status_code=202)
-def start_generation(course_id: int, payload: GenerateIn, db: Session = Depends(get_db),
+def start_generation(course_id: int, payload: GenerateIn, request: Request, db: Session = Depends(get_db),
                      user=Depends(require_permission("course:generate"))):
     course = _course(db, course_id)
     if not config.openmaic_configured():
@@ -738,6 +750,9 @@ def start_generation(course_id: int, payload: GenerateIn, db: Session = Depends(
     db.add(job)
     course.status = "generating"
     course.origin = "ai_generated"
+    db.flush()
+    record(db, request, user, "admin.generation_started",
+           f'Started AI generation for "{course.title}" using {len(materials)} source file(s)', "course", course.id)
     db.commit()
     log.info("Queued generation job %s for course %s", job.id, course.id)
     return job_payload(job)
@@ -867,8 +882,8 @@ def approve_job(job_id: int, payload: Optional[PlanIn] = None, db: Session = Dep
 
 
 @router.post("/generation-jobs/{job_id}/retry")
-def retry_job(job_id: int, db: Session = Depends(get_db),
-              _=Depends(require_permission("course:generate"))):
+def retry_job(job_id: int, request: Request, db: Session = Depends(get_db),
+              user=Depends(require_permission("course:generate"))):
     job = db.get(GenerationJob, job_id)
     if not job:
         raise HTTPException(404, "Generation job not found")
@@ -888,13 +903,14 @@ def retry_job(job_id: int, db: Session = Depends(get_db),
         job.progress = 0
     job.claimed_at = None
     job.finished_at = None
+    record(db, request, user, "admin.generation_retried", f"Retried generation job {job.id}", "course", job.course_id)
     db.commit()
     return job_payload(job)
 
 
 @router.post("/generation-jobs/{job_id}/cancel")
-def cancel_job(job_id: int, db: Session = Depends(get_db),
-               _=Depends(require_permission("course:generate"))):
+def cancel_job(job_id: int, request: Request, db: Session = Depends(get_db),
+               user=Depends(require_permission("course:generate"))):
     job = db.get(GenerationJob, job_id)
     if not job:
         raise HTTPException(404, "Generation job not found")
@@ -906,6 +922,7 @@ def cancel_job(job_id: int, db: Session = Depends(get_db),
     course = db.get(Course, job.course_id)
     if course and course.status == "generating":
         course.status = "draft"
+    record(db, request, user, "admin.generation_cancelled", f"Cancelled generation job {job.id}", "course", job.course_id)
     db.commit()
     return job_payload(job)
 
@@ -915,7 +932,7 @@ def cancel_job(job_id: int, db: Session = Depends(get_db),
 # ---------------------------------------------------------------------------
 
 @router.post("/courses/{course_id}/import", status_code=201)
-def import_export_archive(course_id: int, file: UploadFile = File(...),
+def import_export_archive(course_id: int, request: Request, file: UploadFile = File(...),
                           job_id: Optional[int] = Form(None),
                           replace: bool = Form(False),
                           db: Session = Depends(get_db),
@@ -969,6 +986,9 @@ def import_export_archive(course_id: int, file: UploadFile = File(...),
             job.finished_at = datetime.now()
             job.progress = 100
             job.message = "Export imported."
+    record(db, request, user, "admin.course_imported",
+           f'Imported an export into "{course.title}"' + (" (replacing existing content)" if replace else ""),
+           "course", course.id)
     db.commit()
     log.info("Imported export into course %s: %s", course.id, report.to_dict())
     return {"course": course_admin_payload(course, modules=True),

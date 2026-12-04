@@ -1,0 +1,68 @@
+{
+  "scenes": [
+    {
+      "kind": "title",
+      "label": "INNOVATION ACADEMY",
+      "heading": "When there is more than one cause",
+      "lines": [
+        "Why Trees and AND gates"
+      ],
+      "secs": 5
+    },
+    {
+      "kind": "body",
+      "label": "ONE QUESTION, MANY ANSWERS",
+      "heading": "A why can have several answers",
+      "lines": [
+        "A late claim update may have many causes.",
+        "Write them all down first.",
+        "Then use evidence to see which are true."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "THE WHY TREE",
+      "heading": "Branches show every cause",
+      "lines": [
+        "Put the problem at the top.",
+        "Add each possible cause below it.",
+        "Follow the branches the evidence supports."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "AND GATES",
+      "heading": "Sometimes two causes work together",
+      "lines": [
+        "Both must be present for the problem to happen.",
+        "For example: a wrong detail AND no second check.",
+        "Fixing either one can stop it."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "LIMITS",
+      "heading": "What the method cannot do alone",
+      "lines": [
+        "Different teams can reach different answers.",
+        "People often stop too early.",
+        "A team and a facilitator help a lot."
+      ],
+      "secs": 9
+    },
+    {
+      "kind": "body",
+      "label": "NEXT STEP",
+      "heading": "Try it on a real problem",
+      "lines": [
+        "Use the 5 Whys worksheet.",
+        "Ask what the evidence says.",
+        "Check the logic with a colleague."
+      ],
+      "secs": 9
+    }
+  ]
+}

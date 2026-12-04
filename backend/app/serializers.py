@@ -14,7 +14,8 @@ def fmt_date(d: Optional[date]) -> Optional[str]:
 
 
 def user_out(u: User) -> dict:
-    return {"id": u.id, "name": u.name, "initials": u.initials, "role": u.role}
+    return {"id": u.id, "name": u.name, "initials": u.initials, "email": u.email, "role": u.role,
+            "level": getattr(u, "level", None)}
 
 
 def challenge_card(c: Challenge) -> dict:

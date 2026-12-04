@@ -5,6 +5,7 @@ import { useApi } from '../api/client';
 import type { ChallengeCardData } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
+import { ChallengeForm } from './admin/ChallengeForm';
 import { ChallengeCard } from '../components/ChallengeCard';
 import { ErrorMsg, Loading } from '../components/Bits';
 
@@ -45,7 +46,9 @@ function FilterDropdown({ label, options, selected, onChange, emptyLabel }:
 }
 
 export function Explore() {
-  const { reference } = useApp();
+  const { reference, can } = useApp();
+  const [adding, setAdding] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [debounced, setDebounced] = useState('');
   const [sources, setSources] = useState<string[]>([]);
@@ -67,6 +70,18 @@ export function Explore() {
     <>
       <PageHeader title="Explore challenges"
                   subtitle="Start with a business problem. Find context, join a team and propose a testable response." />
+      {can('challenge:propose') && (
+        <div className="toolbar">
+          <span className="small muted">{can('challenge:approve') ? 'Challenges you add go live straight away.'
+            : 'Challenges you add are reviewed by a Super admin before colleagues see them.'}</span>
+          <button className="btn btn--primary toolbar__add" onClick={() => setAdding(true)}>Add a challenge</button>
+        </div>
+      )}
+      {notice && <p className="notice" role="status">{notice}</p>}
+      {adding && <ChallengeForm onClose={() => setAdding(false)}
+        onSaved={(c) => { setAdding(false); setNotice(c.approval_status === 'Pending'
+          ? `"${c.title}" was sent to a Super admin for approval. Track it under Admin console, Challenges.`
+          : `"${c.title}" is live.`); result.reload(); }} />}
 
       <h2 className="h2">Challenge-led discovery</h2>
       <p className="muted lead">

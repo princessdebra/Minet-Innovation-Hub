@@ -19,6 +19,12 @@ export function ChallengeDetail() {
   return (
     <>
       <PageHeader title={c.title} back={back} subtitle={c.how_might_we} />
+      {c.approval_status && c.approval_status !== 'Approved' && (
+        <p className="notice" role="status">
+          {c.approval_status === 'Pending' ? 'This challenge is waiting for a Super admin to approve it. Colleagues cannot see it yet.'
+            : 'This challenge was rejected. Open Admin console, Challenges to fix it and send it again.'}
+        </p>
+      )}
       <div className="detail-grid">
         <div className="detail-main">
           <section className="card">

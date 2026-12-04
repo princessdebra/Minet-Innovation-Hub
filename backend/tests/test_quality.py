@@ -17,7 +17,9 @@ from app.quality import llm, quiz_check
 from app.storage import get_storage
 from tests.test_lms_media import _run_worker, lesson, needs_ffmpeg  # noqa: F401
 
-client = TestClient(app)
+from helpers import admin_client  # noqa: E402
+
+client = admin_client()   # Super admin: these tests exercise the authoring tools
 ADMIN = "/api/lms/admin"
 SOURCE = ("The claims lifecycle has these stages: Notification, Registration, Documentation, "
           "Assessment, Decision, Settlement.\nExcess: the first part of each claim that the "

@@ -85,7 +85,7 @@ function NewCourseModal({ settings, onClose }:
           <div className="field">
             <label htmlFor="difficulty">Difficulty</label>
             <select id="difficulty" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
-              {(settings?.difficulties ?? ['Foundation', 'Intermediate', 'Advanced']).map((d) => (
+              {(settings?.difficulties ?? ['Foundation', 'Intermediate', 'Advanced', 'Explorer', 'Associate', 'Practitioner', 'Champion']).map((d) => (
                 <option key={d}>{d}</option>
               ))}
             </select>

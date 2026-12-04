@@ -62,6 +62,64 @@ Minet only talks to OpenMAIC over HTTP (`OPENMAIC_BASE_URL`) and to the voice ov
 
 `start-backend.bat` and `start-frontend.bat` do steps 1 and 3.
 
+## Running with Docker (what we use locally)
+
+```
+copy .env.docker.example .env      (then set DB_PASSWORD, ADMIN_PASSWORD and DEMO_USER_PASSWORD)
+docker compose up --build -d
+```
+
+Open http://localhost:8080. The backend image includes FFmpeg for the narrated videos. After pulling new code run
+`docker compose up --build -d` again; the backend applies pending migrations on start. To run the tests, create the
+test database once and then run pytest in the container:
+
+```
+docker compose exec backend sh -c "DB_NAME=innovation_hub_test python init_db.py"
+docker compose exec backend python -m pytest -q
+```
+
+## Roles and sign-in
+
+People sign in with an email and password. A Super admin creates accounts and shares a temporary password that must be
+changed at first sign-in. There are four roles, enforced on the server (`backend/app/security.py`); the website only
+hides what a role cannot use.
+
+| Role | Can do | Cannot do |
+|---|---|---|
+| **Employee** | Submit ideas, take courses and assessments, earn certificates, join the community | Anything administrative |
+| **Innovation admin** | Create, edit and publish Academy content; propose challenges; promote people to the next level; see all ideas, learning analytics and engagement | Manage users or roles, approve their own challenges, see the security log, approve paid AI generation |
+| **IT admin** | See sign-ins, failed attempts, lockouts and password changes; export the security log; unlock accounts, issue temporary passwords and sign employees out | See ideas or course content, change roles, act on Super admin or IT admin accounts |
+| **Super admin** | Everything: users and roles, approving challenges, approving paid AI generation, all content and logs | Remove or demote the last Super admin, or change their own role |
+
+Demo accounts (seeded on a new database; change the passwords with `ADMIN_PASSWORD` and `DEMO_USER_PASSWORD` in `.env`):
+
+| Role | Email |
+|---|---|
+| Super admin | `admin@example.com` (must set a new password at first sign-in) |
+| Innovation admin | `peter.mutua@example.com`, `amina.hassan@example.com` |
+| IT admin | `it.admin@example.com` |
+| Employee | `alex.mwangi@example.com` and the other seeded colleagues |
+
+**Challenges.** An Innovation admin proposes a challenge on Explore challenges. It stays hidden, except to its author and
+Super admins, until a Super admin approves it (or rejects it with a reason, after which the author can fix and resend it).
+A Super admin's own challenges go live straight away.
+
+**Levels.** Everyone starts at Explorer, then Associate, Practitioner and Champion. An Innovation admin promotes one level at
+a time, with a reason; moving down or skipping needs a Super admin. Every change is kept in a history and the person is
+notified of a promotion. Course completions are shown as evidence, but nobody is promoted automatically.
+
+**Sign-in safety.**
+- Every failed sign-in gets the same answer, so it never reveals whether an email exists or is locked. Five wrong passwords
+  lock an account for 15 minutes; 20 failures from one address in 15 minutes block that address for a while.
+- Passwords need 10 or more characters with a letter and a number, not on a list of common passwords, and not containing the
+  person's email name. They are stored with PBKDF2 (600,000 rounds).
+- Sessions are an HttpOnly cookie held in the database. They last 12 hours, but 2 hours for Super admin and IT admin
+  (`PRIVILEGED_SESSION_HOURS`). Changing a role, resetting a password or deactivating an account signs the person out.
+- A change of data from another website is refused (the request's origin must be ours), and responses carry
+  `nosniff`, `frame deny` and `no-store` headers. Set `COOKIE_SECURE=true` once the site is served over HTTPS.
+- Every sign-in, failure, lockout, password change, role change, level change and approval is written to the activity log,
+  which never records passwords. A test fails if a new route is left open to signed-out visitors.
+
 ## Optional services
 
 **Narration voice.** Follow `voice/README.md` (a few commands and a 350 MB model download). Then
@@ -91,7 +149,9 @@ and never share it: it holds passwords and API keys. The main groups:
 
 - **A new database:** `python init_db.py` creates it, adds the sample data and marks it as up to date.
   `python init_db.py --reset` wipes it and starts again.
-- **An existing database after an update:** `alembic upgrade head` (in `backend`). Run it every time you pull new code.
+- **An existing database after an update:** `alembic upgrade head` (in `backend`), or just run `python init_db.py`, which now applies
+  pending migrations first. The role change (old Course author and Learning admin become Innovation admin; the old Innovation
+  admin becomes Super admin) happens once, in migration `f0a2roles0002`.
 
 ## Hosting
 
@@ -109,11 +169,11 @@ and never share it: it holds passwords and API keys. The main groups:
 
 Before real use:
 
-- **Sign-in.** Add it. As built, there is none.
+- **Sign-in.** Built in (see Roles and sign-in). Replace every demo password, use HTTPS and set `COOKIE_SECURE=true`.
 - **Secrets.** Create new keys for the server; do not reuse development ones. Never share a filled-in `.env`.
 - **Backups.** `python backup.py` (in `backend`) saves the database and every uploaded or generated file into one folder.
   Run it on a schedule and copy the folder off the machine. The git repository contains neither.
-- **Sample data.** `init_db.py` adds illustrative challenges and ideas; remove or replace them for real use.
+- **Sample data.** `init_db.py` adds illustrative challenges, ideas and the demo accounts; remove or replace them for real use.
 
 ### Moving existing courses to the server
 

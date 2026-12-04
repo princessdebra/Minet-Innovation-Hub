@@ -12,6 +12,7 @@ import learnPhoto from '../assets/learn-hero.jpg';
 import { recordRecEvents, type RecItem, type Recommendations } from '../api/engagement';
 import { RecommendationSections } from '../components/engagement/RecommendationSections';
 import { CourseCatalog } from '../components/lms/CourseCatalog';
+import { LevelCard } from '../components/LevelCard';
 
 /** The course to pick up next, shown in the photo banner. */
 function ContinueHero({ item }: { item: RecItem }) {
@@ -70,6 +71,7 @@ export function Learn() {
     <>
       <PageHeader title="Learn & connect" />
       {current && <ContinueHero item={current} />}
+      <LevelCard />
       {others.length > 0 && (
         <RecommendationSections sections={others} limit={3} onChanged={recs.reload} />
       )}

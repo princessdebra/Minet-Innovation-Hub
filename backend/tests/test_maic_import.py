@@ -172,17 +172,17 @@ def test_unit_quiz_questions_map_to_gradable_minet_questions():
     assert not next(s for s in clean_scene if s.title == "Check your understanding").needs_review
 
 
-def test_unit_interactive_scene_is_preserved_and_flagged_without_its_script():
+def test_unit_interactive_scene_is_kept_exactly_as_generated():
     report = ImportReport()
     course = extract_document(fx.document(), report)
     scene = next(s for s in course.scenes if s.title == "Claims simulator")
     block = scene.blocks[0]
-    assert block.block_type == "unsupported" and scene.needs_review
+    assert block.block_type == "interactive" and not scene.needs_review and not block.needs_review
     assert block.data["widget_type"] == "simulation"
+    assert block.data["widget"].startswith("<div>") and "steal()" in block.data["widget"]   # runs as generated
     assert "Simulate a claim here." in block.data["text"]
-    assert "steal()" not in block.data["text"]                  # script text never extracted
-    assert block.data["source"]["html"].startswith("<div>")     # original preserved for review
-    assert any(u["kind"] == "interactive_scene" for u in report.unsupported)
+    assert "steal()" not in block.data["text"]                  # script text is never put in the readable text
+    assert not any(u["kind"] == "interactive_scene" for u in report.unsupported)
 
 
 def test_unit_pbl_scene_instructions_are_extracted_and_original_preserved():
@@ -311,9 +311,9 @@ def test_integration_unsupported_scenes_keep_their_original_data(course):
     _import(course)
     lessons = _lessons(course)
     sim = lessons["Claims simulator"]
-    assert sim[0].needs_review
-    assert sim[1][0].meta["original"]["html"].startswith("<div>")
-    assert sim[1][0].needs_review and sim[1][0].import_note
+    assert not sim[0].needs_review
+    assert sim[1][0].block_type == "interactive" and sim[1][0].data["widget"].startswith("<div>")
+    assert not sim[1][0].needs_review
     pbl = lessons["Redesign the journey"][1][0]
     assert pbl.meta["original"]["project"]["title"] == "Redesign a claims journey"
 

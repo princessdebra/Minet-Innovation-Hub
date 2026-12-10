@@ -16,7 +16,7 @@ from app.integrations import fal_video
 from app.lms_models import ContentBlock, Course, CourseModule, Lesson, MediaAsset, MediaJob
 from app.main import app
 from app.media import jobs as media
-from app.media import probe
+from app.media import deck, design, narration, probe
 from app.storage import get_storage
 from tests.test_lms import _delete_course
 
@@ -94,7 +94,7 @@ def test_assembled_video_has_narration_captions_and_sits_on_top_of_the_lesson(le
         video = db.get(MediaAsset, job.output_asset_id)
         info = probe.probe(get_storage().path(video.storage_key))
         assert info.video_codec == "h264" and info.audio_codec == "aac"
-        assert (info.width, info.height) == (1280, 720)
+        assert (info.width, info.height) == (1920, 1080)
         assert 3 + 3 + 4 - 0.5 <= info.duration <= 3 + 3 + 4 + 0.5     # intro + 2x1.5s + outro
         vtt = get_storage().read_bytes(db.get(MediaAsset, job.caption_asset_id).storage_key).decode()
         assert vtt.startswith("WEBVTT") and "premiums from many people" in vtt
@@ -495,7 +495,8 @@ def test_the_model_writes_missing_slides_and_invented_figures_are_dropped(lesson
     asked = []
 
     def fake(system, user, **kwargs):
-        asked.append(user)
+        if system == deck.SYSTEM:                            # diagrams are asked for separately
+            asked.append(user)
         return {"slides": [
             {"index": 1, "heading": "Forming the pool", "points": ["Premiums form a pool", "9999 members"]},
             {"index": 2, "heading": "Paying losses", "points": ["The pool pays the few"]}]}
@@ -643,6 +644,59 @@ def test_imported_audio_is_recorded_in_the_course_voice(lesson, voice):
 def test_a_slide_with_only_a_table_and_a_photo_shows_both():
     slide = {"points": [], "table": [["A", "B"], ["1", "2"]], "picture": 5}
     assert [kind for kind, _, _ in assemble._screens(slide)] == ["points", "table"]
+
+
+def test_slide_design_and_duplicates_survive_saving_and_old_slides_stay_current(lesson):
+    first = client.get(f"{ADMIN}/lessons/{lesson}/slides").json()["slides"]
+    assert client.put(f"{ADMIN}/lessons/{lesson}/slides", json={"slides": first}).status_code == 200
+    with SessionLocal() as db:
+        blocks = narration.lesson_blocks(db, lesson)
+        before = deck.fingerprint(blocks, db.get(Lesson, lesson).title)
+    assert client.put(f"{ADMIN}/lessons/{lesson}/slides", json={"slides": first}).status_code == 200
+    with SessionLocal() as db:                      # saving untouched slides changes nothing
+        blocks = narration.lesson_blocks(db, lesson)
+        assert deck.fingerprint(blocks, db.get(Lesson, lesson).title) == before
+    changed = [*first, dict(first[-1])]             # the last slide duplicated
+    changed[0] = {**changed[0], "design": {"layout": "grid", "theme": "dark"},
+                  "visual": {"type": "stats", "items": [{"label": "2.3%", "note": "Penetration"}]}}
+    changed[-1] = {**changed[-1], "heading": "The copy"}
+    r = client.put(f"{ADMIN}/lessons/{lesson}/slides", json={"slides": changed})
+    assert r.status_code == 200, r.text
+    after = client.get(f"{ADMIN}/lessons/{lesson}/slides").json()["slides"]
+    assert after[0]["design"] == {"layout": "grid", "theme": "dark"} and after[0]["visual"]["type"] == "stats"
+    assert [s["heading"] for s in after] == [s["heading"] for s in changed]
+    assert after[1]["design"] is None
+    with SessionLocal() as db:
+        blocks = narration.lesson_blocks(db, lesson)
+        assert deck.fingerprint(blocks, db.get(Lesson, lesson).title) != before
+
+
+def test_preview_draws_the_slide_without_saving_it(lesson):
+    before = client.get(f"{ADMIN}/lessons/{lesson}/slides").json()
+    r = client.post(f"{ADMIN}/slides/preview", json={
+        "slide": {"heading": "H", "points": ["a", "b", "c"], "design": {"layout": "compare"}},
+        "course_title": "C", "lesson_title": "L"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert len(body["screens"]) == 1 and body["screens"][0].startswith("data:image/jpeg;base64,")
+    assert "do not fit" in body["note"]
+    assert client.get(f"{ADMIN}/lessons/{lesson}/slides").json() == before
+
+
+def test_video_style_is_saved_checked_and_takes_a_logo(lesson, monkeypatch, tmp_path):
+    monkeypatch.setattr(design, "BRAND_DIR", tmp_path)
+    style = {"primary": "#101010", "accent": "#0E9F6E", "secondary": "#4C74B9", "font": "manrope",
+             "theme": "light", "footer": "Hub"}
+    assert client.put(f"{ADMIN}/video-style", json={**style, "accent": "green"}).status_code == 422
+    assert client.put(f"{ADMIN}/video-style", json=style).status_code == 200
+    assert client.get(f"{ADMIN}/video-style").json()["brand"]["font"] == "manrope"
+    assert client.post(f"{ADMIN}/video-style/logo",
+                       files={"file": ("x.png", b"not a picture", "image/png")}).status_code == 422
+    out = io.BytesIO()
+    Image.new("RGB", (300, 100), "red").save(out, "PNG")
+    r = client.post(f"{ADMIN}/video-style/logo", files={"file": ("x.png", out.getvalue(), "image/png")})
+    assert r.status_code == 201 and r.json()["brand"]["logo"] == "logo.png"
+    assert client.delete(f"{ADMIN}/video-style/logo").json()["brand"]["logo"] == ""
 
 
 def test_a_slide_needs_a_heading_and_narration(lesson):

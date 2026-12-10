@@ -4,16 +4,16 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import urlparse
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
-from . import config
+from . import config, ratelimit
 from .routers import (activity, admin, auth, challenges, engagement, home, ideas, knowledge, leaderboard,
                       learning, lms_admin, lms_analytics, lms_assessments, lms_assets, lms_catalog,
-                      lms_certificates, lms_media, levels, reference, search, security_admin)
+                      lms_certificates, lms_media, lms_readings, levels, reference, search, security_admin)
 from .db import SessionLocal
 from .models import User
 from .security import ROLES, get_current_user
@@ -39,7 +39,9 @@ async def lifespan(_: FastAPI):
     yield
 
 
-app = FastAPI(title="Minet Innovation Hub API", version="0.4.0", lifespan=lifespan)
+# The interactive API pages describe every route; they are for development only.
+_docs = {} if not config.PRODUCTION else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+app = FastAPI(title="Minet Innovation Hub API", version="0.4.0", lifespan=lifespan, **_docs)
 
 
 def _allowed_origins() -> list[str]:
@@ -62,14 +64,28 @@ app.add_middleware(
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-@app.middleware("http")
-async def protect(request, call_next):
-    """Two cheap protections that cost nothing in normal use.
+# What the website itself may load: only its own files. Frames and form posts to other sites
+# are refused too.
+SITE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; "
+            "connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+API_CSP = "default-src 'none'; frame-ancestors 'none'"
 
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    """Cheap protections that cost nothing in normal use.
+
+    * People (and scripts) who send far more requests than any person could are slowed with 429.
     * A browser request that changes data must come from our own site. If it carries an Origin
       header for some other site it is refused (a second layer on top of SameSite cookies).
     * Responses say they must not be sniffed, framed or leak the page address.
     """
+    if request.url.path.startswith("/api/") and request.url.path != "/api/health":
+        address = request.client.host if request.client else "unknown"
+        if not ratelimit.allow(request.cookies.get("hub_session"), address):
+            return JSONResponse({"detail": "Too many requests. Please wait a moment and try again."},
+                                status_code=429, headers={"Retry-After": "30"})
     origin = request.headers.get("origin")
     if request.method in UNSAFE_METHODS and origin and request.url.path.startswith("/api/"):
         host = urlparse(origin).netloc
@@ -82,6 +98,11 @@ async def protect(request, call_next):
     response.headers.setdefault("Referrer-Policy", "same-origin")
     if request.url.path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
+        response.headers.setdefault("Content-Security-Policy", API_CSP)
+    elif not request.url.path.startswith("/assets/"):
+        response.headers.setdefault("Content-Security-Policy", SITE_CSP)
+    if request.url.scheme == "https":     # behind a proxy that says so (--proxy-headers)
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     return response
 
 
@@ -101,7 +122,7 @@ for module in (admin, security_admin, levels):
 # Academy (LMS) and engagement. Every endpoint declares its own permission; the one deliberately
 # public route is certificate verification (/api/lms/certificates/verify/{code}).
 for module in (lms_catalog, lms_assessments, lms_certificates, lms_assets, lms_admin, lms_analytics,
-               lms_media, engagement):
+               lms_media, lms_readings, engagement):
     app.include_router(module.router)
 
 
@@ -117,6 +138,8 @@ def mount_website(application: FastAPI, dist: Path) -> None:
         target = (dist / path).resolve()
         if path and target.is_file() and dist.resolve() in target.parents:
             return FileResponse(target)
+        if "." in Path(path).name:     # a file that is not there (.env, backup.sql ...) is not a page
+            return JSONResponse({"detail": "Not Found"}, status_code=404)
         # Any other address is a page of the app: the browser's router takes it from here.
         return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
 

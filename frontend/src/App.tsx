@@ -1,7 +1,7 @@
 import { Notifications } from './pages/Notifications';
 import { NotificationPreferences } from './pages/NotificationPreferences';
 import { Engagement } from './pages/admin/Engagement';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { Home } from './pages/Home';
 import { Explore } from './pages/Explore';
@@ -9,13 +9,13 @@ import { ChallengeDetail } from './pages/ChallengeDetail';
 import { SubmitIdea } from './pages/SubmitIdea';
 import { Workspace } from './pages/Workspace';
 import { Learn } from './pages/Learn';
-import { Courses } from './pages/Courses';
 import { CourseDetail } from './pages/CourseDetail';
 import { LessonPlayer } from './pages/LessonPlayer';
 import { AssessmentRunner } from './pages/AssessmentRunner';
 import { MyLearning } from './pages/MyLearning';
+import { CertificatePage } from './pages/CertificatePage';
 import { Knowledge } from './pages/Knowledge';
-import { LibraryCategory } from './pages/LibraryCategory';
+// import { LibraryCategory } from './pages/LibraryCategory';
 import { Leaderboard } from './pages/Leaderboard';
 import { Help } from './pages/Help';
 import { NotFound } from './pages/NotFound';
@@ -43,13 +43,14 @@ export function App() {
         <Route path="ideas/new" element={<SubmitIdea />} />
         <Route path="workspace" element={<Workspace />} />
         <Route path="learn" element={<Learn />} />
-        <Route path="learn/courses" element={<Courses />} />
+        <Route path="learn/courses" element={<Navigate to="/learn#courses" replace />} />
         <Route path="learn/courses/:id" element={<CourseDetail />} />
         <Route path="learn/lessons/:id" element={<LessonPlayer />} />
         <Route path="learn/assessments/:id" element={<AssessmentRunner />} />
         <Route path="learn/my-learning" element={<MyLearning />} />
+        <Route path="learn/certificates/:id" element={<CertificatePage />} />
         <Route path="knowledge" element={<Knowledge />} />
-        <Route path="knowledge/library/:slug" element={<LibraryCategory />} />
+        {/* <Route path="knowledge/library/:slug" element={<LibraryCategory />} /> */}
         <Route path="leaderboard" element={<Leaderboard />} />
         {/* Admin console: each page needs its own permission, so each role sees only its own tabs */}
         <Route path="admin" element={<RequirePermission permission="admin:access"><AdminHome /></RequirePermission>} />

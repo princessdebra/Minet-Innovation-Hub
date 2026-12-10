@@ -50,7 +50,7 @@ def evaluate_user(db: Session, user: User, cfg: dict, now: datetime) -> list[Not
         if e.status == "completed" and e.completed_at and e.completed_at >= now - timedelta(days=14):
             picks = recommendations.top_picks(db, user.id, prefs, cfg, limit=1)
             hint = (f"A good next step: {picks[0]['title']}." if picks
-                    else "Explore Learn & connect for your next course.")
+                    else "Explore the Innovation Academy for your next course.")
             hint = phrase(db, cfg, purpose="congratulate on a completed course and suggest the next",
                           facts={"completed": published[e.course_id].title,
                                  "next": picks[0]["title"] if picks else None}, fallback=hint)

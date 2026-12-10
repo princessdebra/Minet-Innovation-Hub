@@ -22,3 +22,6 @@ backend/courses/media/p04/sources/
 !.env.docker.example
 Dev 2 changes/
 backend/var/
+
+# Generated speech cache (rebuilt on demand)
+voice/cache/

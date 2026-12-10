@@ -3,8 +3,9 @@ import { Plus } from 'lucide-react';
 import { ApiError, api, useApi } from '../../api/client';
 import { Modal } from '../Modal';
 import { ErrorMsg, Loading } from '../Bits';
-import { MAX_POINTS, SlideCard, blankDraft, bullets, fromDraft, toDraft,
+import { MAX_POINTS, SlideCard, blankDraft, bullets, copyDraft, fromDraft, toDraft,
          type Photo, type SlideData, type SlideDraft } from './SlideCard';
+import { visualProblem } from './DiagramEditor';
 
 /** The slides of a lesson video, each with what the narrator says while it is shown. */
 export function SlidesEditor({ lessonId, onClose, onSaved }: {
@@ -18,6 +19,7 @@ export function SlidesEditor({ lessonId, onClose, onSaved }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextKey = useRef(1000);
+  const [layouts, setLayouts] = useState<Record<number, string>>({});   // by slide key, from the preview
   const [added, setAdded] = useState<Photo[]>([]);          // photos attached in this window
   const [uploading, setUploading] = useState<number | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -44,6 +46,11 @@ export function SlidesEditor({ lessonId, onClose, onSaved }: {
   function insertAfter(index: number) {
     if (!slides) return;
     change([...slides.slice(0, index + 1), blankDraft(nextKey.current++), ...slides.slice(index + 1)]);
+  }
+
+  function duplicate(index: number) {
+    if (!slides) return;
+    change([...slides.slice(0, index + 1), copyDraft(slides[index], nextKey.current++), ...slides.slice(index + 1)]);
   }
 
   function choosePhoto(key: number) {
@@ -78,6 +85,11 @@ export function SlidesEditor({ lessonId, onClose, onSaved }: {
       setError(`Slide ${problem + 1} needs a heading, narration and at most ${MAX_POINTS} bullet points.`);
       return;
     }
+    const broken = slides.findIndex((s) => visualProblem(s.visual));
+    if (broken >= 0) {
+      setError(`Slide ${broken + 1}: ${visualProblem(slides[broken].visual)}.`);
+      return;
+    }
     setBusy(true); setError(null);
     try {
       await api.put(`/lms/admin/lessons/${lessonId}/slides`, { slides: slides.map(fromDraft) });
@@ -92,7 +104,6 @@ export function SlidesEditor({ lessonId, onClose, onSaved }: {
   }
 
   const photos = [...(data?.pictures ?? []), ...added];
-  const footer = `${data?.course_title ?? ''}  •  Minet Innovation Hub`;
 
   return (
     <Modal title="Video slides" onClose={close} wide className="modal--slides">
@@ -103,8 +114,12 @@ export function SlidesEditor({ lessonId, onClose, onSaved }: {
           <div className="slides__list">
             {slides.map((slide, i) => (
               <SlideCard key={slide.key} slide={slide} label={`Slide ${i + 1} of ${slides.length}`}
-                         eyebrow={data?.lesson_title ?? ''} footer={footer}
-                         counter={`${i + 1} / ${slides.length}`} photos={photos}
+                         lessonTitle={data?.lesson_title ?? ''} courseTitle={data?.course_title ?? ''}
+                         counter={slides.length > 1 ? `${i + 1} / ${slides.length}` : ''} photos={photos}
+                         previous={i > 0 ? layouts[slides[i - 1].key] : ''}
+                         onLayout={(layout) => setLayouts((all) => (all[slide.key] === layout
+                           ? all : { ...all, [slide.key]: layout }))}
+                         onDuplicate={() => duplicate(i)}
                          uploading={uploading === slide.key} onChange={(patch) => update(i, patch)}
                          onMove={(by) => move(i, by)} onAdd={() => insertAfter(i)}
                          onDelete={() => {

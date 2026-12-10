@@ -11,7 +11,9 @@ export function Knowledge() {
   const { user } = useApp();
   const { data, error, loading } = useApi<ImpactData>('/impact');
   return (
-    <>
+    <div className="coming-soon">
+      <div className="coming-soon__corner"><div className="coming-soon__badge"><span>Coming soon</span></div></div>
+      <div className="coming-soon__body" aria-hidden="true">
       <PageHeader title="Knowledge & impact"
                   subtitle="Make learning reusable and show the business outcomes that validated innovation delivers." />
       <p className="overview-chip"><strong>PORTFOLIO OVERVIEW</strong> Strategic guidance • illustrative example data • not organisational performance</p>
@@ -92,6 +94,7 @@ export function Knowledge() {
           </section>
         </>
       )}
-    </>
+      </div>
+    </div>
   );
 }

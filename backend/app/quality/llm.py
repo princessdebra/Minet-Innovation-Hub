@@ -35,6 +35,11 @@ def configured() -> bool:
 
 def ask_json(system: str, user: str, *, timeout: int = 300):
     """One request that must come back as JSON."""
+    return parse_json(ask_text(system, user, timeout=timeout))
+
+
+def ask_text(system: str, user: str, *, timeout: int = 300) -> str:
+    """One request, answered in plain text."""
     if not configured():
         raise ReviewModelError("No review model is configured (REVIEW_AI_BASE_URL, REVIEW_AI_MODEL).")
     try:
@@ -48,7 +53,7 @@ def ask_json(system: str, user: str, *, timeout: int = 300):
         text = r.json()["choices"][0]["message"].get("content") or ""
     except (httpx.HTTPError, KeyError, ValueError) as exc:
         raise ReviewModelError(f"The review model did not answer: {exc}") from exc
-    return parse_json(text)
+    return text
 
 
 def parse_json(text: str):

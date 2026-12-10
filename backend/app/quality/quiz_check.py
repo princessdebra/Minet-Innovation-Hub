@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..integrations.material_convert import convert as convert_material
+from ..integrations.pdf_text import pdf_text
 from ..lms_models import Assessment, AssessmentQuestion, MediaAsset, SourceMaterial
 from ..storage import get_storage
 from . import llm
@@ -53,8 +54,7 @@ class QuizCheckError(RuntimeError):
 def _extract(filename: str, payload: bytes) -> str:
     suffix = PurePath(filename).suffix.lower()
     if suffix == ".pdf":
-        from pypdf import PdfReader
-        return "\n".join(page.extract_text() or "" for page in PdfReader(io.BytesIO(payload)).pages)
+        return pdf_text(payload)[0]
     if suffix in (".docx", ".pptx"):
         return convert_material(filename, payload)[1].decode("utf-8", "replace")
     if suffix in (".txt", ".md", ".markdown", ".csv"):

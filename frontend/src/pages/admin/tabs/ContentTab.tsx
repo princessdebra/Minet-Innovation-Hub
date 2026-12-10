@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ChevronDown, ChevronUp, Film, Pencil, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, BookOpen, ChevronDown, ChevronUp, Film, Pencil, Plus, Trash2 } from 'lucide-react';
 import { ApiError, api, useApi } from '../../../api/client';
 import { formatMinutes, type AdminCourse, type ContentBlock,
          type LessonSummary, type ModuleSummary,
@@ -13,6 +13,7 @@ import { NarrationScriptEditor, isScript } from '../../../components/lms/Narrati
 import { PictureFinderButton, usePictureSuggestions } from '../../../components/lms/PictureFinder';
 import { isNarration } from '../../../components/lms/NarrationPlayer';
 import { SlidesEditor } from '../../../components/lms/SlidesEditor';
+import { ReadingEditor } from '../../../components/lms/ReadingEditor';
 
 const EDITABLE_TEXT: ContentBlock['block_type'][] = ['rich_text', 'slide', 'notes', 'html_fallback'];
 
@@ -123,6 +124,7 @@ function LessonEditor({ lessonId, suggestion, onClose, onChanged }: {
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [scriptOpen, setScriptOpen] = useState(false);
   const [slidesOpen, setSlidesOpen] = useState(false);
+  const [readingOpen, setReadingOpen] = useState(false);
   const [mediaVersion, setMediaVersion] = useState(0);   // re-reads video jobs after a rebuild starts
   const [starting, setStarting] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -198,6 +200,25 @@ function LessonEditor({ lessonId, suggestion, onClose, onChanged }: {
     }
   }
 
+  /** Keep an interactive activity the lesson cannot run as ordinary lesson text, without its buttons. */
+  async function keepAsText(block: ContentBlock) {
+    setActionError(null);
+    const noise = /^(←?\s*back|next\s*→?|reset|✕|details|step \d+\s*(\/|of)\s*\d+|stages?|build steps)$/i;
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const lines = String(block.data?.text ?? '').split(String.fromCharCode(10)).map((l) => l.trim())
+      .filter((l) => l && !noise.test(l) && !/^[\p{Extended_Pictographic}\s]+$/u.test(l));
+    const unique = lines.filter((l, i) => lines.indexOf(l) === i);
+    const [heading, ...rest] = unique;
+    const html = `<h3>${esc(heading ?? block.title ?? '')}</h3>` + rest.map((l) => `<p>${esc(l)}</p>`).join('');
+    try {
+      await api.patch(`/lms/admin/blocks/${block.id}`, {
+        block_type: 'rich_text', title: heading ?? block.title ?? null, data: { html }, needs_review: false });
+      refreshLesson();
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : 'Could not keep this as text.');
+    }
+  }
+
   async function addBlock() {
     setActionError(null);
     try {
@@ -215,10 +236,11 @@ function LessonEditor({ lessonId, suggestion, onClose, onChanged }: {
   const lesson = data?.lesson;
   const script = lesson?.blocks.find(isScript);
   // The narration script is listed so it can be edited; the audio clips are not.
-  const shown = (lesson?.blocks ?? []).filter((b) => !isNarration(b));
+  const shown = (lesson?.blocks ?? []).filter((b) => !isNarration(b) && b.block_type !== 'reading');
+  const reading = lesson?.blocks.find((b) => b.block_type === 'reading');
   const outdated = data?.video_outdated ?? [];
   return (
-    <Modal title={lesson?.title ?? 'Lesson'} onClose={() => { if (!editing && !scriptOpen && !slidesOpen) onClose(); }} wide>
+    <Modal title={lesson?.title ?? 'Lesson'} onClose={() => { if (!editing && !scriptOpen && !slidesOpen && !readingOpen) onClose(); }} wide>
       {error && <ErrorMsg text={error} />}
       {loading && !lesson && <Loading />}
       {lesson && (
@@ -273,6 +295,20 @@ function LessonEditor({ lessonId, suggestion, onClose, onChanged }: {
               <Plus size={14} /> Add narration
             </button>
           )}
+          <div className="lessoneditor__block">
+            <div>
+              <strong><BookOpen size={15} /> Reading after the video</strong>
+              <p className="small muted">
+                {reading ? `${reading.title ?? 'Reading'}, with a two-question activity.`
+                  : 'None yet. Add extra knowledge for learners to read, then two questions.'}
+              </p>
+            </div>
+            <div className="lessoneditor__tools">
+              <button type="button" className="btn btn--outline btn--compact" onClick={() => setReadingOpen(true)}>
+                <Pencil size={14} /> {reading ? 'Edit reading' : 'Add reading'}
+              </button>
+            </div>
+          </div>
           {shown.map((block) => (
             <div key={block.id} className="lessoneditor__block">
               <ReviewableBlock block={block} />
@@ -287,6 +323,11 @@ function LessonEditor({ lessonId, suggestion, onClose, onChanged }: {
                   <button className="icon-btn" aria-label={isScript(block) ? 'Edit narration' : 'Edit block'}
                           onClick={() => (isScript(block) ? setScriptOpen(true) : setEditing(block))}>
                     <Pencil size={15} />
+                  </button>
+                )}
+                {block.block_type === 'unsupported' && (
+                  <button type="button" className="btn btn--primary btn--compact" onClick={() => void keepAsText(block)}>
+                    Keep as lesson text
                   </button>
                 )}
                 <button className="icon-btn" aria-label="Delete block"
@@ -307,6 +348,10 @@ function LessonEditor({ lessonId, suggestion, onClose, onChanged }: {
       )}
       {slidesOpen && (
         <SlidesEditor lessonId={lessonId} onClose={() => setSlidesOpen(false)} onSaved={refreshLesson} />
+      )}
+      {readingOpen && (
+        <ReadingEditor lessonId={lessonId} lessonTitle={lesson?.title ?? 'Lesson'}
+                       onClose={() => setReadingOpen(false)} onSaved={refreshLesson} />
       )}
       {editing && (
         <BlockEditor block={editing} onClose={() => setEditing(null)}

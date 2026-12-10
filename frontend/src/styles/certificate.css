@@ -1,0 +1,82 @@
+/* The "Your certificate" page, following the Minet certificate designs in Figma. */
+@font-face {
+  font-family: 'Titillium Web'; font-weight: 400; font-display: swap;
+  src: url('../assets/fonts/TitilliumWeb-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Titillium Web'; font-weight: 600; font-display: swap;
+  src: url('../assets/fonts/TitilliumWeb-SemiBold.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Roboto Slab'; font-weight: 100 900; font-display: swap;
+  src: url('../assets/fonts/RobotoSlab.ttf') format('truetype');
+}
+
+.certpage {
+  container-type: inline-size;
+  max-width: 1088px; margin: 0 auto; width: 100%;
+  display: flex; flex-direction: column; gap: 24px;
+  font-family: 'Titillium Web', sans-serif; color: #222;
+}
+.certpage p, .certpage h2, .certpage h3, .certpage dl, .certpage dd { margin: 0; }
+
+.certpage__head { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.certpage__pill {
+  background: #e8f3ed; color: #24664d; border-radius: 16px; padding: 5px 12px;
+  font-size: 12px; font-weight: 600;
+}
+.certpage__head h2, .certpage__actions h3 {
+  font-family: 'Roboto Slab', serif; font-weight: 300; color: #e21a22; line-height: 1.25;
+}
+.certpage__head h2 { font-size: 36px; }
+.certpage__head p { font-size: 17px; color: #666; }
+
+.certpage__work {
+  display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 32px; align-items: start;
+  background: #fff; border: 1px solid #ddd; border-radius: 12px; padding: 24px;
+}
+.certpage__preview img {
+  display: block; width: 100%; height: auto; border: 1px solid #ddd; border-radius: 4px;
+}
+.certpage__actions { display: flex; flex-direction: column; gap: 12px; }
+.certpage__actions h3 { font-size: 23px; }
+.certpage__lead { font-size: 14px; color: #666; }
+.certpage__toggle {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px;
+  height: 44px; background: #f2f2f2; border-radius: 6px;
+}
+.certpage__toggle button {
+  border: 0; border-radius: 4px; background: transparent; cursor: pointer;
+  font: 600 14px 'Titillium Web', sans-serif; color: #666;
+}
+.certpage__toggle button[aria-pressed='true'] {
+  background: #fff; color: #222; box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.certpage__format, .certpage__hint { font-size: 12px; color: #666; }
+.certpage__link { font-size: 12px; color: #222; overflow-wrap: anywhere; user-select: all; }
+.certpage__btn {
+  display: flex; align-items: center; justify-content: center; height: 46px;
+  background: #fff; color: #222; border: 1px solid #ddd; border-radius: 6px; cursor: pointer;
+  font: 600 15px 'Titillium Web', sans-serif; text-decoration: none;
+}
+.certpage__btn:hover { border-color: #aaa; }
+.certpage__btn--primary { background: #e21a22; border-color: #e21a22; color: #fff; }
+.certpage__btn--primary:hover { background: #c2141b; border-color: #c2141b; }
+.certpage__view { align-self: center; font-size: 14px; font-weight: 600; color: #222; }
+
+.certpage__facts {
+  display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 24px;
+  background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 28px 24px;
+  min-height: 108px;
+}
+.certpage__facts dt {
+  font-size: 10px; font-weight: 600; text-transform: uppercase; color: #666; margin-bottom: 6px;
+}
+.certpage__facts dd { font-size: 15px; }
+.certpage__facts dd span { display: block; font-size: 12px; color: #666; }
+
+@container (max-width: 780px) {
+  .certpage__work { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 20px; }
+  .certpage__facts { grid-template-columns: 1fr 1fr; }
+  .certpage__head h2 { font-size: 28px; }
+}

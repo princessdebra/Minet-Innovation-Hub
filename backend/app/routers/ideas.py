@@ -11,12 +11,13 @@ from ..constants import HORIZON_CHOICES
 from ..db import get_db
 from ..models import Challenge, Experiment, Horizon, Idea, InnovationType, Stage
 from ..security import get_current_user, require_permission
+from ..textclean import CleanModel
 from ..serializers import experiment_card, experiment_detail, idea_card, idea_detail
 
 router = APIRouter(prefix="/api", tags=["ideas and experiments"])
 
 
-class IdeaIn(BaseModel):
+class IdeaIn(CleanModel):
     title: str = Field("", max_length=160)
     problem: str = Field("", max_length=4000)
     solution: str = Field("", max_length=4000)

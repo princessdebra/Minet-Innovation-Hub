@@ -32,8 +32,9 @@ def search(q: str = Query("", max_length=80), db: Session = Depends(get_db), use
             Course.status == "published",
             or_(Course.title.ilike(like), Course.summary.ilike(like))).limit(3)):
         out.append({"type": "Learning", "title": c.title, "subtitle": "Course", "path": f"/learn/courses/{c.id}"})
-    for item in db.scalars(select(LibraryItem).where(or_(LibraryItem.title.ilike(like),
-                                                         LibraryItem.summary.ilike(like))).limit(3)):
-        out.append({"type": "Library", "title": item.title, "subtitle": item.kind,
-                    "path": f"/knowledge/library/{item.category}"})
+    # Hidden with the Knowledge & impact tab until that section is worked on.
+    # for item in db.scalars(select(LibraryItem).where(or_(LibraryItem.title.ilike(like),
+    #                                                      LibraryItem.summary.ilike(like))).limit(3)):
+    #     out.append({"type": "Library", "title": item.title, "subtitle": item.kind,
+    #                 "path": f"/knowledge/library/{item.category}"})
     return {"results": out[:12]}

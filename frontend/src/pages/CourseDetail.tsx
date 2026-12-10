@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Award, Check, ChevronRight, Circle, Clock, Download, PlayCircle } from 'lucide-react';
+import { Award, Check, ChevronRight, Circle, Clock, PlayCircle } from 'lucide-react';
 import { ApiError, api, useApi } from '../api/client';
 import { formatMinutes, type CourseDetailResponse, type Enrollment } from '../api/lms';
 import { PageHeader } from '../components/PageHeader';
@@ -14,19 +14,22 @@ export function CourseDetail() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  const back = { to: '/learn', label: 'Learn & connect' };
+  const back = { to: '/learn', label: 'Innovation Academy' };
   if (error) return <><PageHeader title="Course" back={back} /><ErrorMsg text={error} /></>;
   if (loading || !data) return <><PageHeader title="Course" back={back} /><Loading /></>;
 
   const { course, modules, enrollment, requirements, certificate, resume_lesson_id } = data;
   const lessons = modules.flatMap((m) => m.lessons);
   const done = lessons.filter((l) => l.status === 'completed').length;
+  const finished = enrollment?.status === 'completed';
 
   async function start() {
     setBusy(true); setActionError(null);
     try {
       if (!enrollment) await api.post<Enrollment>(`/lms/courses/${course.id}/enrol`);
-      if (resume_lesson_id) navigate(`/learn/lessons/${resume_lesson_id}`);
+      // A finished course is reviewed from the beginning.
+      const target = finished ? lessons[0]?.id : resume_lesson_id ?? lessons[0]?.id;
+      if (target) navigate(`/learn/lessons/${target}`);
       else reload();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : 'Could not start this course.');
@@ -36,7 +39,7 @@ export function CourseDetail() {
   }
 
   const label = !enrollment || enrollment.status === 'not_started' ? 'Start course'
-    : enrollment.status === 'completed' ? 'Review course' : 'Resume course';
+    : finished ? 'Review course' : 'Resume course';
 
   return (
     <>
@@ -58,7 +61,11 @@ export function CourseDetail() {
             {enrollment && enrollment.status !== 'not_started' && (
               <div className="coursehead__progress">
                 <div className="path-progress">
-                  <span className="small">{done} of {lessons.length} lessons complete</span>
+                  <span className="small">
+                    {finished && enrollment.completed_at
+                      ? `Completed on ${new Date(enrollment.completed_at).toLocaleDateString()}`
+                      : `${done} of ${lessons.length} lessons complete`}
+                  </span>
                   <strong>{enrollment.progress_percent}%</strong>
                 </div>
                 <ProgressBar percent={enrollment.progress_percent} />
@@ -67,12 +74,12 @@ export function CourseDetail() {
 
             {actionError && <ErrorMsg text={actionError} />}
             <div className="coursehead__actions">
-              <button className="btn btn--primary" onClick={() => void start()} disabled={busy || !resume_lesson_id && !lessons.length}>
+              <button className="btn btn--primary" onClick={() => void start()} disabled={busy || !lessons.length}>
                 <PlayCircle size={15} /> {busy ? 'Opening...' : label}
               </button>
               {requirements.assessments.length > 0 && (
                 <Link to={`/learn/assessments/${requirements.assessments[0].id}`} className="btn btn--outline">
-                  Go to assessment
+                  {finished ? 'Revisit assessment' : 'Go to assessment'}
                 </Link>
               )}
             </div>
@@ -150,9 +157,9 @@ export function CourseDetail() {
               <p className="muted small">
                 {certificate.certificate_number} &bull; issued {new Date(certificate.issued_at).toLocaleDateString()}
               </p>
-              <a className="btn btn--primary btn--block" href={certificate.download_url}>
-                <Download size={14} /> Download PDF
-              </a>
+              <Link to={`/learn/certificates/${certificate.id}`} className="btn btn--primary btn--block">
+                View certificate
+              </Link>
               <Link to={`/verify/${certificate.verification_code}`} className="cta cta--caps">
                 Verify this certificate
               </Link>

@@ -1,7 +1,7 @@
 # Setting up OpenMAIC (the AI course generator)
 
 OpenMAIC is a separate open-source project, [THU-MAIC/OpenMAIC](https://github.com/THU-MAIC/OpenMAIC). Minet runs
-**version 1.5.0 unmodified**: nothing in OpenMAIC's code is changed. Only two configuration files are specific to Minet
+**version 1.5.0** with one small change (the source text limit, below). Besides that, two configuration files are specific to Minet
 (templates in `deploy/openmaic/`). Minet talks to it over HTTP; employees never use it directly.
 
 It is optional: without it the studio shows course generation as unavailable, and courses can still be written by hand
@@ -11,7 +11,8 @@ or imported from an OpenMAIC export archive.
 
 - Node 20 or newer and `pnpm` (`npm install -g pnpm`)
 - PostgreSQL 16 (a normal install is fine; Docker is not needed)
-- The narration voice running (`voice/README.md`), because OpenMAIC's narration slot points at it
+- The narration voice (`voice/README.md`) is used by Minet. OpenMAIC's own narration slot is off (`tts: null` in
+  `openmaic.yml`): Minet does not keep that audio. Switch it on only if you run with `AI_OUTPUT_REVIEW=false`.
 - An AI model endpoint and key (the office gateway, and/or a Google Gemini key)
 
 ## Install
@@ -37,6 +38,18 @@ or imported from an OpenMAIC export archive.
    pnpm exec next start -H 127.0.0.1 -p 3000
    ```
    (`deploy/start-stack.ps1 -OpenMaicDir <folder>` does this for you.)
+
+## One change to OpenMAIC: more source text
+
+Unmodified, OpenMAIC reads only the first 50,000 characters of the source documents. Minet expects 150,000. Before
+`pnpm build`, set this in OpenMAIC's `lib/constants/generation.ts`:
+
+```
+export const MAX_PDF_CONTENT_CHARS = 150000;
+```
+
+Apply it again after any reinstall or upgrade, then rebuild. Check that your AI model accepts about 40,000 tokens of
+input. Only OpenMAIC's planning step reads the sources; each slide is then written from the planner's outline.
 
 ## Connect Minet to it
 

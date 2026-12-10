@@ -30,7 +30,7 @@ JOB_STATUSES = ("draft", "queued", "processing", "generated", "importing", "impo
 JOB_ACTIVE_STATUSES = ("queued", "processing", "generated", "importing")
 BLOCK_TYPES = ("rich_text", "slide", "image", "audio", "video", "document", "diagram",
                "key_takeaways", "notes", "knowledge_check", "external_reference",
-               "html_fallback", "unsupported")
+               "html_fallback", "unsupported", "reading", "interactive")
 LESSON_TYPES = ("standard", "slides", "video", "reading", "assessment")
 QUESTION_KINDS = ("single", "multiple", "truefalse", "short_answer")
 PROGRESS_STATUSES = ("not_started", "in_progress", "completed")
@@ -406,6 +406,44 @@ class MediaJob(Base):
     approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     next_poll_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     claimed_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+    finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
+
+
+class ReadingAnswer(Base):
+    """A learner's answer to one question of a lesson's reading activity. Never blocks progress."""
+    __tablename__ = "lms_reading_answers"
+    __table_args__ = (UniqueConstraint("user_id", "lesson_id", "question_id", name="uq_reading_answer"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lms_lessons.id", ondelete="CASCADE"), index=True)
+    question_id: Mapped[int] = mapped_column(Integer)
+    option: Mapped[str] = mapped_column(String(4))
+    correct: Mapped[bool] = mapped_column(Boolean)               # the latest answer
+    first_correct: Mapped[bool] = mapped_column(Boolean)         # the first answer: the score
+    attempts: Mapped[int] = mapped_column(Integer, default=1)
+    answered_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AiDraft(Base):
+    """Something the AI was asked to write for a lesson (a reading, or an improvement of its
+    slides), made in the background by the worker and kept here until an administrator
+    reads it and decides."""
+    __tablename__ = "lms_ai_drafts"
+    __table_args__ = (Index("ix_lms_ai_drafts_status", "status"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    course_id: Mapped[int] = mapped_column(ForeignKey("lms_courses.id", ondelete="CASCADE"), index=True)
+    lesson_id: Mapped[int] = mapped_column(ForeignKey("lms_lessons.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))                # reading | refine
+    status: Mapped[str] = mapped_column(String(20), default="queued")   # queued processing ready failed cancelled
+    state: Mapped[Optional[str]] = mapped_column(String(20))     # kept | discarded | undone
+    text: Mapped[Optional[str]] = mapped_column(Text)            # the focus or the instruction
+    result: Mapped[Optional[dict]] = mapped_column(JSON)
+    error: Mapped[Optional[str]] = mapped_column(Text)
+    requested_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime)
     finished_at: Mapped[Optional[datetime]] = mapped_column(DateTime)

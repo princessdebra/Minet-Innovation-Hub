@@ -6,7 +6,7 @@ export type JobStatus = 'draft' | 'queued' | 'processing' | 'generated' | 'impor
   | 'imported' | 'failed' | 'cancelled';
 export type BlockType = 'rich_text' | 'slide' | 'image' | 'audio' | 'video' | 'document'
   | 'diagram' | 'key_takeaways' | 'notes' | 'knowledge_check' | 'external_reference'
-  | 'html_fallback' | 'unsupported';
+  | 'html_fallback' | 'unsupported' | 'reading' | 'interactive';
 export type QuestionKind = 'single' | 'multiple' | 'truefalse' | 'short_answer';
 
 export interface AssetBrief {
@@ -65,6 +65,10 @@ export interface Certificate {
   is_valid: boolean; download_url: string;
 }
 
+export interface CertificateDetail extends Certificate {
+  learning_minutes: number; pass_percent: number | null;
+}
+
 export interface CatalogResponse {
   total: number; page: number; per_page: number;
   courses: CourseCardData[]; categories: string[];
@@ -93,6 +97,7 @@ export interface CourseDetailResponse {
 export interface LessonResponse {
   lesson: LessonSummary & { blocks: ContentBlock[] };
   course: { id: number; title: string; slug: string; ai_disclosure: string | null };
+  reading_answers?: import("./../components/lms/ReadingBlock").SavedAnswers;
   module: { id: number; title: string };
   navigation: {
     position: number; total: number;
@@ -138,6 +143,7 @@ export interface AssessmentView {
   is_required_for_completion: boolean; question_count: number;
   questions: QuestionView[];
   attempts_used?: number; attempts_left?: number; best?: AttemptView | null;
+  has_passed?: boolean; can_start?: boolean;
   is_published?: boolean; needs_review?: boolean;
 }
 
@@ -147,8 +153,9 @@ export interface StartAttemptResponse extends AttemptView {
 }
 
 export interface SubmitAttemptResponse extends AttemptView {
-  pass_percent: number; attempts_used: number; attempts_left: number;
+  pass_percent: number; attempts_used: number; attempts_left: number; has_passed: boolean;
   certificate: Certificate | null;
+  blockers: string[];
 }
 
 export interface MyLearningResponse {
@@ -186,6 +193,7 @@ export interface AdminCourse {
   thumbnail: AssetBrief | null;
   published_at: string | null; created_at: string | null; updated_at: string | null;
   lesson_count?: number; has_active_job?: boolean;
+  learner_count?: number; certificate_count?: number;
   modules?: ModuleSummary[];
   materials?: SourceMaterial[];
   jobs?: GenerationJob[];
@@ -333,7 +341,7 @@ export interface AIOutput {
   reading_wpm: number; spoken_wpm: number; course_title: string;
   scenes: {
     number: number; title: string; description: string | null; pictures: number;
-    slides: { heading: string; points: string[]; table: string[][] | null; narration: string; picture: number | null }[];
+    slides: import('../components/lms/SlideCard').SlideData[];
     reading_words: number; narration_words: number;
     parts: { kind: 'slide' | 'narration' | 'other'; title: string; text: string }[];
     questions: { prompt: string; kind: string; explanation: string | null;

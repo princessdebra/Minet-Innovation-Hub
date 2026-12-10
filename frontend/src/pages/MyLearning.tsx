@@ -10,7 +10,7 @@ import { ErrorMsg, Loading } from '../components/Bits';
 
 export function MyLearning() {
   const { data, error, loading } = useApi<MyLearningResponse>('/lms/me/learning');
-  const back = { to: '/learn', label: 'Learn & connect' };
+  const back = { to: '/learn', label: 'Innovation Academy' };
   const recs = useApi<Recommendations>('/engagement/me/recommendations');
   // In-progress courses are listed below already, so "continue" is not repeated.
   const recSections = (recs.data?.sections ?? []).filter((s) => s.key !== 'continue');
@@ -70,7 +70,7 @@ export function MyLearning() {
             <div className="card empty">
               <strong>You have not started a course yet.</strong>
               <p className="muted">
-                Browse the <Link to="/learn#courses">courses in Learn &amp; connect</Link> to find one.
+                Browse the <Link to="/learn#courses">courses in the Innovation Academy</Link> to find one.
               </p>
             </div>
           )}
@@ -86,7 +86,9 @@ export function MyLearning() {
                       <li key={cert.id} className={cert.is_valid ? '' : 'is-revoked'}>
                         <Award size={18} />
                         <div>
-                          <strong>{cert.course_title}</strong>
+                          {cert.is_valid
+                            ? <Link to={`/learn/certificates/${cert.id}`}><strong>{cert.course_title}</strong></Link>
+                            : <strong>{cert.course_title}</strong>}
                           <span className="small muted">
                             {cert.certificate_number} &bull; {formatDate(cert.issued_at)}
                             {cert.score_percent !== null && ` • ${cert.score_percent}%`}

@@ -1,3 +1,8 @@
-Inter (https://github.com/rsms/inter), SIL Open Font License 1.1 (see OFL.txt).
-The video slides use these files so they look the same on every operating system.
-These are the Latin subset; a character outside it falls back to a system font.
+Fonts for the lesson videos, bundled so they look the same on every operating system.
+All are under the SIL Open Font License 1.1.
+
+Inter.ttf            Inter (https://github.com/rsms/inter), Inter-OFL.txt
+Manrope.ttf          Manrope, Manrope-OFL.txt
+PlusJakartaSans.ttf  Plus Jakarta Sans, PlusJakartaSans-OFL.txt
+
+The .woff files and OFL.txt are the earlier Inter subset, no longer used to draw slides.

@@ -69,6 +69,12 @@ def _message(mail: OutgoingEmail) -> EmailMessage:
     return msg
 
 
+def _masked(address: str) -> str:
+    """j***@example.com: enough to tell messages apart without keeping the address in the log."""
+    name, _, domain = (address or "").partition("@")
+    return f"{name[:1]}***@{domain}" if domain else "***"
+
+
 def send(mail: OutgoingEmail) -> str:
     """Send one message. Returns the provider message id. Raises EmailError on failure."""
     name = provider_name()
@@ -82,7 +88,7 @@ def send(mail: OutgoingEmail) -> str:
         outbox.mkdir(parents=True, exist_ok=True)
         path = Path(outbox) / f"{msg['Message-ID'].strip('<>').split('@')[0]}.eml"
         path.write_bytes(bytes(msg))
-        log.info("Email (log provider) to %s: %s -> %s", mail.to, mail.subject, path.name)
+        log.info("Email (log provider) to %s: %s -> %s", _masked(mail.to), mail.subject, path.name)
         return msg["Message-ID"]
     if name == "smtp":
         host = os.getenv("SMTP_HOST")

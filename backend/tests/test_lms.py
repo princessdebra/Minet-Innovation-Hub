@@ -276,6 +276,7 @@ def test_course_completion_requires_passing_the_assessment(course):
                          json={"answers": {str(q1): "a", str(q2): ["a", "b"]}}).json()
     assert passed["percent"] == 100 and passed["passed"] is True
     assert passed["certificate"]["certificate_type"] == "assessed_competency"
+    assert passed["blockers"] == []
     assert passed["certificate"]["score_percent"] == 100
 
 
@@ -318,7 +319,7 @@ def test_certificate_verification_is_public_and_minimal(course):
     body = verified.json()
     assert body["valid"] is True
     assert body["course_title"] == course["title"]
-    assert "not an externally accredited qualification" in body["note"]
+    assert "completion of internal learning" in body["note"]
     # Nothing beyond the certificate facts is exposed.
     assert "user_id" not in body and "email" not in repr(body)
 
@@ -620,6 +621,38 @@ def test_certificate_download_url_is_a_complete_path_that_serves_a_pdf(course):
     assert "attachment" in response.headers["content-disposition"]
 
 
+def test_certificate_comes_in_two_styles_as_a_picture_and_a_pdf(course):
+    _, lesson_id = _add_lesson(course["id"])
+    _publish(course["id"])
+    client.post(f"/api/lms/courses/{course['id']}/enrol")
+    cert = client.post(f"/api/lms/lessons/{lesson_id}/complete", json={}).json()["certificate"]
+    base = f"/api/lms/certificates/{cert['id']}"
+
+    detail = client.get(base).json()
+    assert detail["certificate_number"] == cert["certificate_number"]
+    assert detail["pass_percent"] is None and detail["learning_minutes"] >= 0
+
+    pictures = {}
+    for style in ("digital", "print"):
+        shown = client.get(f"{base}/png?style={style}")
+        assert shown.status_code == 200 and shown.content[:8] == b"\x89PNG\r\n\x1a\n"
+        assert shown.headers["content-disposition"].startswith("inline")
+        pictures[style] = shown.content
+        assert client.get(f"{base}/pdf?style={style}").content[:5] == b"%PDF-"
+    assert pictures["digital"] != pictures["print"]
+    saved = client.get(f"{base}/png?style=print&download=1")
+    assert f"{cert['certificate_number']}-print.png" in saved.headers["content-disposition"]
+    assert client.get(f"{base}/png?style=poster").status_code == 422
+
+    other = login(*ALEX)                      # someone else's certificate does not exist for them
+    for path in (base, f"{base}/png", f"{base}/pdf"):
+        assert other.get(path).status_code == 404
+
+    client.post(f"{ADMIN}/certificates/{cert['id']}/revoke", json={"reason": "Issued in error"})
+    assert client.get(f"{base}/png").status_code == 409
+    assert client.get(f"{base}/pdf").status_code == 409
+
+
 def test_sanitizer_only_allows_minet_hosted_images():
     """Regression: external images (tracking pixels) must never survive into a lesson."""
     from app.importer.sanitize import sanitize_html
@@ -629,3 +662,61 @@ def test_sanitizer_only_allows_minet_hosted_images():
     clean = sanitize_html(html)
     assert clean.count("<img") == 1 and "/api/lms/assets/42" in clean and 'alt="ok"' in clean
     assert "tracker" not in clean and "evil" not in clean and "cdn.example" not in clean
+
+
+def test_deleting_a_course_removes_it_with_its_lessons_and_learner_records(course):
+    lesson_id = _add_lesson(course["id"])[0]
+    _publish(course["id"])
+    client.post(f"/api/lms/courses/{course['id']}/enrol")
+    row = next(c for c in client.get(f"{ADMIN}/courses?per_page=100").json()["courses"]
+               if c["id"] == course["id"])
+    assert row["learner_count"] == 1
+    assert client.delete(f"{ADMIN}/courses/{course['id']}").status_code == 204
+    assert client.get(f"{ADMIN}/courses/{course['id']}").status_code == 404
+    assert client.get(f"/api/lms/lessons/{lesson_id}").status_code == 404
+    assert client.delete(f"{ADMIN}/courses/{course['id']}").status_code == 404
+
+
+def test_a_learner_cannot_delete_a_course(course):
+    learner = login(*ALEX)
+    assert learner.delete(f"{ADMIN}/courses/{course['id']}").status_code == 403
+    assert client.get(f"{ADMIN}/courses/{course['id']}").status_code == 200
+
+
+def test_a_finished_course_can_be_revisited_and_the_assessment_redone(course):
+    _, lesson_id = _add_lesson(course["id"])
+    assessment_id = _add_assessment(course["id"])
+    _publish(course["id"])
+    client.post(f"/api/lms/courses/{course['id']}/enrol")
+    client.post(f"/api/lms/lessons/{lesson_id}/complete", json={})
+
+    def attempt(first, second):
+        started = client.post(f"/api/lms/assessments/{assessment_id}/attempts")
+        assert started.status_code == 201, started.text
+        q1, q2 = [q["id"] for q in started.json()["assessment"]["questions"]]
+        return client.post(f"/api/lms/attempts/{started.json()['id']}/submit",
+                           json={"answers": {str(q1): first, str(q2): second}}).json()
+
+    passed = attempt("a", ["a", "b"])
+    finished_on = client.get(f"/api/lms/courses/{course['id']}").json()["enrollment"]["completed_at"]
+    assert passed["passed"] and finished_on
+
+    # Past the limit of 3, because it has been passed. Failing now takes nothing away.
+    for _ in range(3):
+        again = attempt("b", ["a"])
+    assert again["passed"] is False and again["has_passed"] is True
+    view = client.get(f"/api/lms/assessments/{assessment_id}").json()
+    assert view["can_start"] is True and view["best"]["percent"] == 100
+    earlier = client.get(f"/api/lms/attempts/{passed['id']}").json()
+    assert earlier["percent"] == 100 and earlier["answers"]
+
+    # A lesson added afterwards does not undo the completion, even once opened.
+    client.post(f"{ADMIN}/courses/{course['id']}/unpublish")
+    _, added = _add_lesson(course["id"], title="Added later")
+    _publish(course["id"])
+    assert client.get(f"/api/lms/lessons/{added}").status_code == 200
+    client.post(f"/api/lms/lessons/{added}/heartbeat", json={"seconds_spent": 60})
+    after = client.get(f"/api/lms/courses/{course['id']}").json()
+    assert after["enrollment"]["status"] == "completed"
+    assert after["enrollment"]["completed_at"] == finished_on
+    assert after["certificate"] and after["requirements"]["blockers"] == []

@@ -86,10 +86,12 @@ def lesson_minutes(blocks) -> int:
     A video of known length is the lesson: its narration and slides say the same thing, so
     they are not counted again. Without one, it is the longer of reading the text and
     listening to the narration (however many audio clips that is split into)."""
+    from .media import reading as readings
+    extra = readings.minutes(blocks)          # the reading comes on top of the video
     video_seconds = sum(float((b.data or {}).get("duration") or 0)
                         for b in blocks if b.block_type == "video")
     if video_seconds > 0:
-        return max(1, math.ceil(video_seconds / 60))
+        return max(1, math.ceil(video_seconds / 60)) + extra
     script = narration.script_block(blocks)
     reading = sum(len(str((b.data or {}).get("text") or "").split())
                   for b in blocks if b is not script)
@@ -97,7 +99,7 @@ def lesson_minutes(blocks) -> int:
     other_media = sum(2 for b in blocks if b.block_type in ("audio", "video")
                       and not narration.is_clip(b))
     minutes = max(reading / READ_WORDS_PER_MINUTE, listening / SPOKEN_WORDS_PER_MINUTE)
-    return max(1, math.ceil(minutes) + other_media)
+    return max(1, math.ceil(minutes) + other_media + extra)
 
 
 def refresh_durations(db: Session, lesson: Lesson) -> None:
@@ -221,6 +223,12 @@ def recalculate_progress(db: Session, enrollment: Enrollment, course: Course) ->
             if not has_passed(db, enrollment.user_id, assessment.id):
                 assessments_ok = False
                 break
+
+    # A course once finished stays finished: revisiting it, or lessons added to it later,
+    # must not take the completion away.
+    if enrollment.completed_at:
+        enrollment.status, enrollment.progress_percent = "completed", 100
+        return enrollment
 
     lessons_done = total > 0 and completed >= total
     if total == 0:

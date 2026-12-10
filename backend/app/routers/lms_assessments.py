@@ -17,8 +17,8 @@ from sqlalchemy.orm import Session
 from ..db import get_db
 from ..lms_models import Assessment, AssessmentAttempt, Course, CourseModule, Lesson
 from ..lms_serializers import assessment_payload, attempt_payload, certificate_payload
-from ..lms_services import (attempts_used, get_or_create_enrollment, grade_attempt,
-                            issue_certificate_if_earned, recalculate_progress,
+from ..lms_services import (attempts_used, get_or_create_enrollment, grade_attempt, has_passed,
+                            completion_blockers, issue_certificate_if_earned, recalculate_progress,
                             verification_url)
 from ..academy_activity import log_progress, snapshot
 from ..activity import record
@@ -48,7 +48,9 @@ def get_assessment(assessment_id: int, db: Session = Depends(get_db),
                AssessmentAttempt.user_id == user.id,
                AssessmentAttempt.submitted_at.is_not(None))
         .order_by(AssessmentAttempt.percent.desc()).limit(1))
-    return assessment_payload(assessment, attempts_used=used, best=best)
+    passed = has_passed(db, user.id, assessment.id)
+    return {**assessment_payload(assessment, attempts_used=used, best=best),
+            "has_passed": passed, "can_start": passed or used < assessment.max_attempts}
 
 
 @router.post("/assessments/{assessment_id}/attempts", status_code=201)
@@ -56,7 +58,9 @@ def start_attempt(assessment_id: int, db: Session = Depends(get_db),
                   user=Depends(require_permission("assessment:attempt"))):
     assessment, _ = _assessment_for_learner(db, assessment_id)
     used = attempts_used(db, assessment.id, user.id)
-    if used >= assessment.max_attempts:
+    # The limit is on attempts to pass. Once passed, it can be redone as practice: every
+    # attempt is kept, and the pass and best score stand whatever the new one scores.
+    if used >= assessment.max_attempts and not has_passed(db, user.id, assessment.id):
         raise HTTPException(409, {
             "message": f"You have used all {assessment.max_attempts} attempts.",
             "attempts_used": used})
@@ -132,6 +136,9 @@ def submit_attempt(attempt_id: int, payload: SubmitIn, request: Request, db: Ses
         "attempts_used": attempts_used(db, assessment.id, user.id),
         "attempts_left": max(0, assessment.max_attempts
                              - attempts_used(db, assessment.id, user.id)),
+        "has_passed": has_passed(db, user.id, assessment.id),
+        # What still stands between this learner and the certificate.
+        "blockers": [] if certificate else completion_blockers(db, enrollment, course),
         "certificate": certificate_payload(
             certificate, verification_url=verification_url(certificate.verification_code))
         if certificate else None,
@@ -146,6 +153,18 @@ def my_attempts(assessment_id: int, db: Session = Depends(get_db),
         AssessmentAttempt.assessment_id == assessment_id,
         AssessmentAttempt.user_id == user.id).order_by(AssessmentAttempt.id))
     return [attempt_payload(a) for a in rows]
+
+
+@router.get("/attempts/{attempt_id}")
+def review_attempt(attempt_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """A learner's own submitted attempt, with what they answered and how it was marked."""
+    attempt = db.get(AssessmentAttempt, attempt_id)
+    if not attempt or attempt.user_id != user.id or attempt.submitted_at is None:
+        raise HTTPException(404, "Attempt not found")
+    assessment, _ = _assessment_for_learner(db, attempt.assessment_id)
+    answers = attempt.answers or {}
+    graded = grade_attempt(list(assessment.questions), answers)
+    return {**attempt_payload(attempt, results=graded["results"]), "answers": answers}
 
 
 @router.get("/courses/{course_id}/assessments")

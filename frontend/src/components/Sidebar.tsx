@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { Activity, BarChart3, Book, GraduationCap, Home, LayoutDashboard, LineChart, Lightbulb, Search, Wand2 } from 'lucide-react';
+import { Activity, BarChart3, GraduationCap, Home, LayoutDashboard, LineChart, Lightbulb, Search, Wand2 } from 'lucide-react';
 import logo from '../assets/minet-logo-stacked.png';
 import { useApp } from '../state/AppContext';
 
@@ -8,11 +8,8 @@ const NAV = [
   { to: '/explore', label: 'Explore challenges', icon: Search, active: (p: string) => p.startsWith('/explore') },
   { to: '/workspace', label: 'My ideas & experiments', icon: Lightbulb,
     active: (p: string) => p.startsWith('/workspace') || p.startsWith('/ideas') },
-  { to: '/learn', label: 'Learn & connect', icon: Book,
-    active: (p: string) => p === '/learn' },
-  { to: '/learn/courses', label: 'Innovation Academy', icon: GraduationCap,
-    active: (p: string) => p.startsWith('/learn/courses') || p.startsWith('/learn/lessons')
-      || p.startsWith('/learn/assessments') || p.startsWith('/learn/my-learning') },
+  { to: '/learn', label: 'Innovation Academy', icon: GraduationCap,
+    active: (p: string) => p === '/learn' || p.startsWith('/learn/') },
   { to: '/knowledge', label: 'Knowledge & impact', icon: BarChart3, active: (p: string) => p.startsWith('/knowledge') },
 ];
 

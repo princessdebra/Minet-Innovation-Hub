@@ -26,7 +26,7 @@ from sqlalchemy.orm import Session
 
 from .. import config
 from ..db import SessionLocal
-from ..lms_models import JOB_ACTIVE_STATUSES, GenerationJob
+from ..lms_models import JOB_ACTIVE_STATUSES, GenerationJob, MediaJob
 from . import tasks
 
 log = logging.getLogger("minet.lms.worker")
@@ -131,6 +131,29 @@ def tick(only_job_ids: list[int] | None = None) -> bool:
         return True
 
 
+def has_work(db: Session) -> bool:
+    """Whether anything is being made or waiting to be (not waiting for a person)."""
+    media = db.scalar(select(MediaJob.id).where(MediaJob.status.in_(("queued", "processing"))).limit(1))
+    generation = db.scalar(select(GenerationJob.id).where(
+        GenerationJob.status.in_(CLAIMABLE),
+        GenerationJob.step.is_distinct_from("awaiting_export"),
+        GenerationJob.step.is_distinct_from("awaiting_approval")).limit(1))
+    from ..media import drafts
+    return media is not None or generation is not None or drafts.has_work(db)
+
+
+def keep_awake(busy: bool) -> None:
+    """On Windows, stop an idle computer from sleeping while there is work; let it sleep
+    again afterwards. Closing the lid or pressing the power button still sleeps it."""
+    if sys.platform != "win32" or not config._flag("WORKER_KEEP_AWAKE", True):
+        return
+    import ctypes
+    continuous, system, display = 0x80000000, 0x1, 0x2
+    # The screen is held too: a laptop with Modern Standby pauses programs once it is off.
+    ctypes.windll.kernel32.SetThreadExecutionState(
+        continuous | system | display if busy else continuous)
+
+
 def run() -> None:  # pragma: no cover - the loop itself
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -168,7 +191,12 @@ def run() -> None:  # pragma: no cover - the loop itself
             # Lesson videos (FFmpeg assembly, fal.ai polling) share the same worker.
             from ..media import jobs as media_jobs
             with SessionLocal() as db:
+                keep_awake(has_work(db))
+            with SessionLocal() as db:
                 media_handled = media_jobs.tick(db)
+            from ..media import drafts as ai_drafts
+            with SessionLocal() as db:
+                media_handled = ai_drafts.tick(db) or media_handled
             if not tick() and not media_handled:
                 time.sleep(config.WORKER_IDLE_SECONDS)
         except KeyboardInterrupt:

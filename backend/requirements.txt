@@ -18,3 +18,4 @@ tzdata>=2024.1          # IANA time zones (Windows has none built in): streaks, 
 python-docx>=1.1        # Word -> Markdown before sending to OpenMAIC (it reads PDF/TXT/MD only)
 python-pptx>=1.0        # PowerPoint -> Markdown (slides, bullets, tables, speaker notes)
 pypdf>=5.0              # read PDF source text to check quiz answers
+numpy>=1.26             # Course 5 video tool (courses/make_p05_video.py) and its tests

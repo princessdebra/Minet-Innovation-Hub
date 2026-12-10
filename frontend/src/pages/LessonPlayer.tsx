@@ -1,14 +1,39 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Award, Check, ChevronLeft, ChevronRight, ClipboardCheck } from 'lucide-react';
+import { Award, Check, ChevronLeft, ChevronRight, ClipboardCheck, Clock, Film } from 'lucide-react';
 import { ApiError, api, useApi } from '../api/client';
-import type { CompleteLessonResponse, LessonResponse } from '../api/lms';
+import { formatMinutes, type CompleteLessonResponse, type ContentBlock, type LessonResponse } from '../api/lms';
 import { PageHeader } from '../components/PageHeader';
-import { BlockRenderer, LessonVideo } from '../components/lms/BlockRenderer';
-import { NarrationPlayer, groupNarration, visibleBlocks } from '../components/lms/NarrationPlayer';
+import { BlockRenderer, LessonVideo, Transcript } from '../components/lms/BlockRenderer';
+import { NarrationPlayer, groupNarration, visibleBlocks, type LessonItem } from '../components/lms/NarrationPlayer';
+import { isScript } from '../components/lms/NarrationScriptEditor';
+import { SlideDeck, type DeckSlide } from '../components/lms/SlideDeck';
+import { LessonOutline } from '../components/lms/LessonOutline';
+import { LessonTypeBadge } from '../components/lms/lessonType';
 import { ErrorMsg, Loading, ProgressBar } from '../components/Bits';
 
 const HEARTBEAT_SECONDS = 60;
+
+type Item = LessonItem | { kind: 'deck'; slides: DeckSlide[] };
+
+/** Fold each run of slide blocks into one slide viewer. A picture that comes straight after a
+    slide belongs to that slide. */
+function withDecks(items: LessonItem[]): Item[] {
+  const out: Item[] = [];
+  for (const item of items) {
+    const last = out[out.length - 1];
+    if (item.kind === 'block' && item.block.block_type === 'slide') {
+      if (last && last.kind === 'deck') last.slides.push({ block: item.block });
+      else out.push({ kind: 'deck', slides: [{ block: item.block }] });
+    } else if (item.kind === 'block' && ['image', 'diagram'].includes(item.block.block_type)
+               && last && last.kind === 'deck' && !last.slides[last.slides.length - 1].image) {
+      last.slides[last.slides.length - 1].image = item.block;
+    } else {
+      out.push(item);
+    }
+  }
+  return out;
+}
 
 export function LessonPlayer() {
   const { id } = useParams();
@@ -44,6 +69,8 @@ export function LessonPlayer() {
   const shown = visibleBlocks(lesson.blocks);          // the video carries the narration
   const videos = shown.filter((b) => b.block_type === 'video' && typeof b.data?.src === 'string');
   const rest = shown.filter((b) => !videos.includes(b));
+  // A narrated lesson whose video is not built yet: say so, and open the transcript meanwhile.
+  const preparing = videos.length === 0 && shown.some((b: ContentBlock) => isScript(b));
 
   // With autoplay on, finishing the video moves on exactly as "Mark complete" does.
   function videoEnded(autoplay: boolean) {
@@ -76,15 +103,33 @@ export function LessonPlayer() {
       <PageHeader title={lesson.title}
                   back={{ to: `/learn/courses/${course.id}`, label: course.title }} />
 
-      <div className="player">
+      <div className={`player ${theater ? 'player--theater' : ''}`}>
+        <div className="player__layout">
         <div className={`player__main ${theater ? 'player__main--wide' : ''}`}>
           <div className="player__meta">
-            <span className="small muted">
-              Lesson {navigation.position} of {navigation.total}
+            <span className="player__meta-left">
+              <span className="small muted">Lesson {navigation.position} of {navigation.total}</span>
+              <LessonTypeBadge type={lesson.lesson_type} />
+              {lesson.estimated_minutes > 0 && (
+                <span className="small muted"><Clock size={11} /> {formatMinutes(lesson.estimated_minutes)}</span>
+              )}
             </span>
             {isComplete && <span className="status-pill status-pill--emerald">Completed</span>}
           </div>
           <ProgressBar percent={enrollment.progress_percent} />
+
+          {preparing && (
+            <div className="card videowait" role="status">
+              <Film size={22} />
+              <div>
+                <strong>Your narrated video is being prepared</strong>
+                <p className="small muted">
+                  The narration is being recorded and the video built. This usually takes a few minutes.
+                  Reload this page to check. You can read the transcript below in the meantime.
+                </p>
+              </div>
+            </div>
+          )}
 
           {videos.map((block, index) => (
             <div key={block.id} className="player__video">
@@ -104,9 +149,12 @@ export function LessonPlayer() {
 
           {rest.length > 0 && (
             <article className="card player__content">
-              {groupNarration(rest).map((item) => item.kind === 'narration'
-                ? <NarrationPlayer key={`n-${item.blocks[0].id}`} blocks={item.blocks} />
-                : <BlockRenderer key={item.block.id} block={item.block} />)}
+              {withDecks(groupNarration(rest)).map((item) => {
+                if (item.kind === 'deck') return <SlideDeck key={`d-${item.slides[0].block.id}`} slides={item.slides} />;
+                if (item.kind === 'narration') return <NarrationPlayer key={`n-${item.blocks[0].id}`} blocks={item.blocks} />;
+                if (isScript(item.block)) return <Transcript key={item.block.id} block={item.block} open={preparing} />;
+                return <BlockRenderer key={item.block.id} block={item.block} />;
+              })}
             </article>
           )}
           {shown.length === 0 && <p className="muted">This lesson has no content yet.</p>}
@@ -173,6 +221,10 @@ export function LessonPlayer() {
               )}
             </div>
           </nav>
+        </div>
+        {!theater && (
+          <LessonOutline courseId={course.id} currentId={lesson.id} status={lesson.status} />
+        )}
         </div>
       </div>
     </>

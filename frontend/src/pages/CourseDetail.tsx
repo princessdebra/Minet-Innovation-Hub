@@ -4,6 +4,7 @@ import { Award, Check, ChevronRight, Circle, Clock, Download, PlayCircle } from 
 import { ApiError, api, useApi } from '../api/client';
 import { formatMinutes, type CourseDetailResponse, type Enrollment } from '../api/lms';
 import { PageHeader } from '../components/PageHeader';
+import { LessonTypeBadge } from '../components/lms/lessonType';
 import { ErrorMsg, Loading, ProgressBar } from '../components/Bits';
 
 export function CourseDetail() {
@@ -44,6 +45,9 @@ export function CourseDetail() {
       <div className="detail-grid">
         <div>
           <section className="card coursehead">
+            {course.thumbnail?.url && (
+              <div className="coursehead__banner"><img src={course.thumbnail.url} alt="" /></div>
+            )}
             <span className="small muted">
               {course.category || 'Course'} &bull; {course.difficulty}
               {course.estimated_minutes > 0 && <> &bull; <Clock size={11} /> {formatMinutes(course.estimated_minutes)}</>}
@@ -89,7 +93,7 @@ export function CourseDetail() {
           {modules.map((module) => (
             <section key={module.id} className="card modulecard">
               <div className="modulecard__head">
-                <h3>{module.title}</h3>
+                <h3><span className="modulecard__no">Module {modules.indexOf(module) + 1}</span> {module.title}</h3>
                 <span className="small muted">
                   {module.lessons.length} lesson{module.lessons.length === 1 ? '' : 's'}
                   {module.estimated_minutes > 0 && ` • ${formatMinutes(module.estimated_minutes)}`}
@@ -109,7 +113,8 @@ export function CourseDetail() {
                         <strong>{lesson.title}</strong>
                         {lesson.description && <em>{lesson.description}</em>}
                       </span>
-                      <span className="small muted">{formatMinutes(lesson.estimated_minutes)}</span>
+                      <LessonTypeBadge type={lesson.lesson_type} />
+                      <span className="small muted lessonlist__time">{formatMinutes(lesson.estimated_minutes)}</span>
                       <ChevronRight size={15} />
                     </Link>
                   </li>

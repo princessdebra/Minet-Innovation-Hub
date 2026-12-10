@@ -4,11 +4,12 @@ An innovation hub with an AI-assisted learning platform. Administrators generate
 documents, review and edit what the AI wrote slide by slide, and Minet turns it into narrated lessons.
 Colleagues learn from the finished videos, take quizzes and earn certificates.
 
-React + FastAPI + MariaDB/MySQL. Content in the hub itself (challenges, ideas, leaderboard) is illustrative sample data.
+React + FastAPI + MariaDB/MySQL. Content in the hub itself (challenges, ideas, library, impact numbers) is illustrative sample data. The learning
+leaderboard counts real Academy course completions.
 
-> **There is no login.** The app runs as one fixed user (Alex Mwangi) who can do everything, including administration.
-> Anyone who can reach the site is an administrator. Put sign-in in front of it before it is reachable by anyone
-> you do not trust (see *Hosting*).
+> **Sign-in is built in.** People sign in with an email and password and get one of four roles (Employee, Innovation
+> admin, IT admin, Super admin). Permissions are enforced on the server. The seeded accounts use demo passwords, so
+> replace every one of them before the site is reachable by anyone you do not trust (see *Roles and sign-in* and *Hosting*).
 
 ## How the pieces fit
 
@@ -69,7 +70,18 @@ copy .env.docker.example .env      (then set DB_PASSWORD, ADMIN_PASSWORD and DEM
 docker compose up --build -d
 ```
 
-Open http://localhost:8080. The backend image includes FFmpeg for the narrated videos. After pulling new code run
+Open http://localhost:8080. The backend image includes FFmpeg for the narrated videos.
+
+**The narration voice runs inside Docker.** The `voice` service (Kokoro) starts with the rest. It needs the two model files
+in the `voice/` folder (`kokoro-v1.0.onnx` and `voices-v1.0.bin`, see `voice/README.md`, step 2). Nothing else to set: the backend
+and worker reach it as `http://voice:8880/v1`. Check it with `docker compose logs voice`.
+
+**OpenMAIC runs outside Docker.** In your `.env` keep the address you would use on your own computer
+(`OPENMAIC_BASE_URL=http://127.0.0.1:3000`). Inside the containers the backend
+and worker change `127.0.0.1` and `localhost` to `host.docker.internal` for you (`RUNNING_IN_DOCKER` is set in
+`docker-compose.yml`). On Docker Desktop (Windows and Mac) this reaches services listening on 127.0.0.1. On Linux the
+services must listen on an address the Docker bridge can reach (for example `0.0.0.0` behind a firewall, or the
+`docker0` address), because a service bound only to 127.0.0.1 cannot be reached from a container there. After pulling new code run
 `docker compose up --build -d` again; the backend applies pending migrations on start. To run the tests, create the
 test database once and then run pytest in the container:
 
@@ -202,6 +214,20 @@ pytest -q
 
 The tests use their own database (`innovation_hub_test`, created with `DB_NAME=innovation_hub_test python init_db.py`),
 never call paid services and never reach a real voice or AI server.
+
+## Sharing the project safely
+
+`.env` files hold passwords and API keys, and the project folder can also hold a Windows `.venv`, `node_modules` and
+caches that make it very large. To send the project to someone, build a clean zip instead of zipping the folder:
+
+```
+powershell -File deploy/make-share-zip.ps1      (Windows)
+sh deploy/make-share-zip.sh                      (Mac, Linux, Git Bash)
+```
+
+Both leave out every `.env` file (the `.env.example` files stay in), `.venv`, `node_modules`, `__pycache__`, `var/`,
+`dist/` and `.git`. If a zip that included a real `.env` has already been shared, treat the keys in it as exposed
+and replace them (fal, Gemini image, SMTP, the AI endpoints and the OpenMAIC cookie).
 
 ## Folders
 

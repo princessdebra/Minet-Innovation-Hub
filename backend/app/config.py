@@ -22,6 +22,23 @@ def _flag(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def docker_reachable(url: str) -> str:
+    """Inside a container, 127.0.0.1 is the container itself, not your computer.
+
+    When RUNNING_IN_DOCKER is set (docker-compose.yml does this), an address that points at this
+    machine is changed to host.docker.internal so one .env file works both ways. Other addresses
+    are left alone.
+    """
+    if not url or not _flag("RUNNING_IN_DOCKER"):
+        return url
+    from urllib.parse import urlsplit, urlunsplit
+    parts = urlsplit(url)
+    if parts.hostname not in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        return url
+    netloc = "host.docker.internal" + (f":{parts.port}" if parts.port else "")
+    return urlunsplit(parts._replace(netloc=netloc))
+
+
 def _int(name: str, default: int) -> int:
     try:
         return int(os.getenv(name, "") or default)
@@ -47,7 +64,7 @@ MAX_ARCHIVE_ENTRIES = _int("MAX_ARCHIVE_ENTRIES", 5000)
 # administrator's browser against a single-owner instance, and
 # OPENMAIC_ACCESS_CODE the site-wide gate. Both are secrets.
 
-OPENMAIC_BASE_URL = (os.getenv("OPENMAIC_BASE_URL") or "").rstrip("/")
+OPENMAIC_BASE_URL = docker_reachable((os.getenv("OPENMAIC_BASE_URL") or "").rstrip("/"))
 OPENMAIC_COOKIE = os.getenv("OPENMAIC_COOKIE", "")
 OPENMAIC_ACCESS_CODE = os.getenv("OPENMAIC_ACCESS_CODE", "")
 OPENMAIC_TIMEOUT_SECONDS = _int("OPENMAIC_TIMEOUT_SECONDS", 60)

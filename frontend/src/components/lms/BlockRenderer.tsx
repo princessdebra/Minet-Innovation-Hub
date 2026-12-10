@@ -1,9 +1,11 @@
 import { AlertTriangle, ExternalLink, FileText, Lightbulb, StickyNote } from 'lucide-react';
 import type { ContentBlock } from '../../api/lms';
 import { VideoPlayer, type Chapter } from './VideoPlayer';
+import { KnowledgeCheck, isAnswerable } from './KnowledgeCheck';
+import { isScript } from './NarrationScriptEditor';
 
 /** Content is sanitised on the server at import time; this is the second layer. */
-function Html({ html }: { html: string }) {
+export function Html({ html }: { html: string }) {
   return <div className="block__html" dangerouslySetInnerHTML={{ __html: html }} />;
 }
 
@@ -13,6 +15,22 @@ function str(value: unknown): string {
 
 function strList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+/** What the narrator says, kept out of the way until the learner wants to read it. */
+export function Transcript({ block, open }: { block: ContentBlock; open?: boolean }) {
+  const html = str((block.data || {}).html);
+  if (!html) return null;
+  return (
+    <details className="transcript" open={open}>
+      <summary>
+        <FileText size={15} />
+        <span>Transcript</span>
+        <em>What the narrator says</em>
+      </summary>
+      <Html html={html} />
+    </details>
+  );
 }
 
 /** A video block as the Minet player, with its chapters and captions. */
@@ -34,6 +52,8 @@ export function BlockRenderer({ block }: { block: ContentBlock }) {
   const src = str(data.src);
   const text = str(data.text);
   const html = str(data.html);
+
+  if (block.block_type === 'knowledge_check' && isAnswerable(block)) return <KnowledgeCheck block={block} />;
 
   switch (block.block_type) {
     case 'rich_text':
@@ -98,6 +118,15 @@ export function BlockRenderer({ block }: { block: ContentBlock }) {
     }
 
     case 'notes':
+      if (isScript(block)) return <Transcript block={block} />;
+      if (data.collapsed === true) {
+        return (
+          <details className="transcript transcript--notes">
+            <summary><StickyNote size={15} /><span>{block.title || 'Notes'}</span></summary>
+            {html ? <Html html={html} /> : <p>{text}</p>}
+          </details>
+        );
+      }
       return (
         <aside className="block block--notes">
           <h3 className="block__title"><StickyNote size={16} /> {block.title || 'Notes'}</h3>

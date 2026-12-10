@@ -16,6 +16,7 @@ import os
 import httpx
 from sqlalchemy.orm import Session
 
+from ..config import docker_reachable
 from ..engagement_models import MessageCache
 
 log = logging.getLogger("minet.engagement.ai")
@@ -39,7 +40,7 @@ def phrase(db: Session, cfg: dict, *, purpose: str, facts: dict, fallback: str) 
         f"{json.dumps(facts)}. No exclamation marks beyond one, no urgency, no guilt.")
     try:
         response = httpx.post(
-            f"{os.getenv('ENGAGEMENT_AI_BASE_URL').rstrip('/')}/chat/completions",
+            f"{docker_reachable(os.getenv('ENGAGEMENT_AI_BASE_URL').rstrip('/'))}/chat/completions",
             headers={"Authorization": f"Bearer {os.getenv('ENGAGEMENT_AI_API_KEY', '')}"},
             json={"model": os.getenv("ENGAGEMENT_AI_MODEL"), "max_tokens": 1200,
                   "messages": [{"role": "user", "content": prompt}]}, timeout=45)

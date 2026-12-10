@@ -25,7 +25,7 @@ from app.models import User
 from app.storage import get_storage
 
 AUTHOR_PREFERENCE = ("peter.mutua@example.com", "amina.hassan@example.com")
-AUTHOR_ROLES = ("CourseAuthor", "LearningAdmin", "InnovationAdmin")
+AUTHOR_ROLES = ("InnovationAdmin", "SuperAdmin")
 
 
 def asset_url(asset: MediaAsset) -> str:
@@ -39,7 +39,7 @@ def pick_owner(db) -> User:
             return user
     user = db.scalar(select(User).where(User.role.in_(AUTHOR_ROLES)).order_by(User.id))
     if not user:
-        sys.exit("No course author or admin account found. Run init_db.py first.")
+        sys.exit("No Innovation admin or Super admin account found. Run init_db.py first.")
     return user
 
 
@@ -84,6 +84,81 @@ def block(lesson: Lesson, kind: str, title=None, data=None, asset=None) -> None:
 def media_block(lesson: Lesson, kind: str, title: str, asset: MediaAsset) -> None:
     """A video, image or document block pointing at an uploaded asset."""
     block(lesson, kind, title, {"src": asset_url(asset), "mime_type": asset.mime_type}, asset)
+
+
+def video_block(lesson: Lesson, video: MediaAsset, captions: MediaAsset | None = None,
+                chapters: list[dict] | None = None, duration: float | None = None,
+                title: str = "Lesson video") -> None:
+    """A finished video made outside the platform, with its captions and chapters.
+
+    It is marked `custom`, so the platform never rebuilds or replaces it. Put it first in the lesson.
+    """
+    data = {"src": asset_url(video), "mime_type": video.mime_type, "asset_id": video.id, "video_source": "custom"}
+    if captions:
+        data.update(captions_src=asset_url(captions), captions_asset_id=captions.id)
+    if chapters:
+        data["chapters"] = chapters
+    if duration:
+        data["duration"] = round(duration, 2)
+    block(lesson, "video", title, data, video)
+
+
+def image_block(lesson: Lesson, title: str, asset: MediaAsset, alt: str, caption: str) -> None:
+    """A picture with alt text and a caption. `asset_id` lets lesson videos use it on a slide."""
+    block(lesson, "image", title, {"src": asset_url(asset), "mime_type": asset.mime_type,
+                                   "asset_id": asset.id, "alt": alt, "caption": caption}, asset)
+
+
+def check_block(lesson: Lesson, question: str, options: list[dict], correct: list[str], explanation: str,
+                title: str = "Quick check") -> None:
+    """A practice question inside a lesson. It is shown as a quick-check card: not graded, never saved.
+
+    `options` come from `options(...)`, `correct` holds the option ids. More than one correct id
+    makes it a "choose all that apply" question.
+    """
+    ids = {o["id"] for o in options}
+    if not correct or not set(correct) <= ids:
+        raise ValueError(f"Quick check has an answer that is not one of its options: {question!r}")
+    block(lesson, "knowledge_check", title, {"question": question, "options": options, "correct": list(correct),
+                                              "explanation": explanation, "text": question})
+
+
+def narration_block(lesson: Lesson, paragraphs: list[str], slides: list[dict]) -> None:
+    """The narration script of a video lesson, with the slides the video shows.
+
+    One slide per paragraph: {"heading": str, "points": [str], "picture": asset id or None}.
+    The slides are marked as written by an administrator, so the AI never redrafts them. The worker
+    records the narration and builds the video (see queue_videos).
+    """
+    from app.media import narration   # imported late: only video lessons need it
+    paragraphs = [" ".join(p.split()) for p in paragraphs]
+    if len(paragraphs) != len(slides):
+        raise ValueError("A video lesson needs exactly one slide for each narration paragraph.")
+    # spoken=[] says that no audio has been recorded yet, so the worker records it. (None would mean
+    # "imported with matching audio" and a silent video would be built.)
+    data = narration.script_data(paragraphs, [])
+    data["deck"] = {"slides": [{"for": p, "heading": s["heading"], "points": list(s["points"]),
+                                "table": None, "picture": s.get("picture"), "by": "admin"}
+                               for p, s in zip(paragraphs, slides)], "placed": [], "seen": []}
+    lesson.blocks.append(ContentBlock(block_type="notes", title=narration.SCRIPT_TITLE, data=data,
+                                      position=len(lesson.blocks)))
+
+
+def queue_videos(db, course: Course, owner: User) -> int:
+    """Ask the worker to record the narration and build the video of every lesson that has a script.
+
+    It needs the worker and the narration voice (Kokoro) to be running. If either is down, the jobs
+    wait and retry, so nothing is lost. Returns the number of lessons queued.
+    """
+    from app.media import jobs, narration
+    db.flush()
+    queued = 0
+    for module in course.modules:
+        for item in module.lessons:
+            if narration.script_block(narration.lesson_blocks(db, item.id)):
+                jobs.request_rebuild(db, item, owner.id, wait=True)
+                queued += 1
+    return queued
 
 
 def lesson(module: CourseModule, title: str, kind: str, minutes: int, description: str,

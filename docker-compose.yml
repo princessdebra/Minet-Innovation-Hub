@@ -31,6 +31,14 @@ services:
       DB_PORT: "3306"
       DB_USER: root
       STORAGE_ROOT: /data/storage
+      # Lets one .env work on the host and in containers: 127.0.0.1 addresses for OpenMAIC, the
+      # voice and the AI endpoints are changed to host.docker.internal (see docker_reachable in config.py).
+      RUNNING_IN_DOCKER: "true"
+      # The narration voice runs as the `voice` service below, so there is no host networking to get wrong.
+      # To use a voice running on your own computer instead, set KOKORO_URL_DOCKER in .env.
+      KOKORO_URL: ${KOKORO_URL_DOCKER:-http://voice:8880/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - storage:/data/storage
     depends_on:
@@ -50,11 +58,35 @@ services:
       DB_PORT: "3306"
       DB_USER: root
       STORAGE_ROOT: /data/storage
+      # Lets one .env work on the host and in containers: 127.0.0.1 addresses for OpenMAIC, the
+      # voice and the AI endpoints are changed to host.docker.internal (see docker_reachable in config.py).
+      RUNNING_IN_DOCKER: "true"
+      # The narration voice runs as the `voice` service below, so there is no host networking to get wrong.
+      # To use a voice running on your own computer instead, set KOKORO_URL_DOCKER in .env.
+      KOKORO_URL: ${KOKORO_URL_DOCKER:-http://voice:8880/v1}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - storage:/data/storage
     depends_on:
       backend:
         condition: service_healthy
+
+  # Records the narration for lesson videos (Kokoro, free, runs on this computer). It is private: no
+  # port is published, only the backend and worker can reach it as http://voice:8880/v1.
+  # It needs two model files in ./voice (about 350 MB, not stored in git). See voice/README.md, step 2.
+  voice:
+    build: ./voice
+    restart: unless-stopped
+    volumes:
+      - ./voice/kokoro-v1.0.onnx:/app/kokoro-v1.0.onnx:ro
+      - ./voice/voices-v1.0.bin:/app/voices-v1.0.bin:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8880/health', timeout=4)"]
+      interval: 20s
+      timeout: 6s
+      retries: 5
+      start_period: 60s
 
   frontend:
     build: ./frontend

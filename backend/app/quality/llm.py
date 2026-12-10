@@ -9,6 +9,8 @@ import re
 
 import httpx
 
+from ..config import docker_reachable
+
 
 class ReviewModelError(RuntimeError):
     pass
@@ -20,7 +22,7 @@ def _setting(name: str, fallback: str) -> str:
 
 
 def base_url() -> str:
-    return _setting("REVIEW_AI_BASE_URL", "ENGAGEMENT_AI_BASE_URL").rstrip("/")
+    return docker_reachable(_setting("REVIEW_AI_BASE_URL", "ENGAGEMENT_AI_BASE_URL").rstrip("/"))
 
 
 def model() -> str:

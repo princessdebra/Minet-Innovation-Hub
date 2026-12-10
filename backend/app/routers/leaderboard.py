@@ -18,17 +18,17 @@ def leaderboard(tab: str = Query("learning", pattern="^(learning|ideas)$"),
     summary = None
     if me:
         n = me["value"]
-        count_text = plural(n, "completed path") if tab == "learning" else \
+        count_text = plural(n, "completed course") if tab == "learning" else \
             f"{n} {'idea' if n == 1 else 'ideas'} submitted"
         summary = f"Rank {me['rank']} \u00b7 {count_text}"
     return {
-        "tab": tab, "period": "This quarter",
-        "column_label": "Completed learning paths" if tab == "learning" else "Ideas submitted",
+        "tab": tab, "period": "All time",
+        "column_label": "Completed courses" if tab == "learning" else "Ideas submitted",
         "entries": entries,
         # Platform admins are not ranked, so `me` is null for them.
         "me": {"rank": me["rank"], "name": me["name"], "initials": me["initials"],
                "value": me["value"], "summary": summary} if me else None,
         "total": len(rows),
-        "note": ("Learning counts completed paths, not current-path progress. Ideas exclude drafts and "
+        "note": ("Learning counts Academy courses you have finished, not progress on courses in progress. Ideas exclude drafts and "
                  "duplicates; submission volume is not quality or business impact."),
     }

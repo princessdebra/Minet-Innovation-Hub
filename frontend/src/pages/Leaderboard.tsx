@@ -11,7 +11,7 @@ export function Leaderboard() {
   return (
     <>
       <PageHeader title="Learning & idea leaders" back={{ to: '/', label: 'Home' }}
-                  subtitle="This quarter • Sample rankings. Learning and ideas are ranked separately." />
+                  subtitle="All time • Learning counts finished Academy courses. Ideas are ranked separately." />
       <section className="card leaders leaders--full">
         <Tabs tabs={[{ id: 'learning', label: 'Learning' }, { id: 'ideas', label: 'Ideas submitted' }]} value={tab} onChange={setTab} />
         {error && <ErrorMsg text={error} />}

@@ -2,6 +2,7 @@
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from .lms_models import Course, Enrollment
 from .models import Idea, LearningPath, User, UserPathProgress
 from .security import IT_ADMIN_ROLE, SUPER_ADMIN_ROLE
 
@@ -37,18 +38,20 @@ def path_card(path: LearningPath, prog: UserPathProgress | None) -> dict:
 
 
 def leaderboard_rows(db: Session, tab: str) -> list[dict]:
+    # Learning counts finished Academy courses (the real learning record), not the older sample learning paths.
     completed = dict(db.execute(
-        select(UserPathProgress.user_id, func.count())
-        .where(UserPathProgress.completed_at.is_not(None))
-        .group_by(UserPathProgress.user_id)).all())
+        select(Enrollment.user_id, func.count())
+        .join(Course, Course.id == Enrollment.course_id)
+        .where(Enrollment.completed_at.is_not(None), Course.status.in_(("published", "archived")))
+        .group_by(Enrollment.user_id)).all())
     ideas = dict(db.execute(
         select(Idea.owner_id, func.count())
         .where(Idea.status != "Draft", Idea.is_duplicate.is_(False))
         .group_by(Idea.owner_id)).all())
     rows = [{"user_id": u.id, "name": u.name, "initials": u.initials,
-             "completed_paths": completed.get(u.id, 0), "ideas_submitted": ideas.get(u.id, 0)}
+             "completed_courses": completed.get(u.id, 0), "ideas_submitted": ideas.get(u.id, 0)}
             for u in db.scalars(select(User).where(User.role.not_in((SUPER_ADMIN_ROLE, IT_ADMIN_ROLE)), User.is_active.is_(True)))]
-    key = "completed_paths" if tab == "learning" else "ideas_submitted"
+    key = "completed_courses" if tab == "learning" else "ideas_submitted"
     rows.sort(key=lambda r: (-r[key], r["name"]))
     for rank, r in enumerate(rows, 1):
         r["rank"], r["value"] = rank, r[key]

@@ -16,6 +16,7 @@ import httpx
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..config import docker_reachable
 from ..lms_models import ContentBlock, Lesson
 
 SCRIPT_TITLE = "Narration"
@@ -28,7 +29,7 @@ class NarrationError(RuntimeError):
 
 
 def voice_url() -> str:
-    return (os.getenv("KOKORO_URL", "http://127.0.0.1:8880/v1") or "").rstrip("/")
+    return docker_reachable((os.getenv("KOKORO_URL", "http://127.0.0.1:8880/v1") or "").rstrip("/"))
 
 
 # The voices an administrator can choose from (samples: frontend/src/assets/voices).

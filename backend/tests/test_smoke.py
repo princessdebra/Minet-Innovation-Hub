@@ -101,11 +101,42 @@ def test_home_matches_wireframe(alex):
 def test_leaderboards_exclude_admin(alex):
     for tab in ("learning", "ideas"):
         lb = get(alex, f"/api/leaderboard?tab={tab}")
-        assert lb["me"]["rank"] == 8, tab
         assert lb["total"] == 10 and all(e["name"] not in ("Super Admin", "IT Admin") for e in lb["entries"])
-    top = get(alex, "/api/leaderboard?tab=learning&limit=3")["entries"]
-    assert [e["name"] for e in top] == ["Wanjiku Otieno", "Brian Kamau", "Faith Njeri"]
-    assert get(alex, "/api/leaderboard?tab=learning")["me"]["summary"] == "Rank 8 \u00b7 1 completed path"
+    assert get(alex, "/api/leaderboard?tab=ideas")["me"]["rank"] == 8
+
+
+def test_learning_leaderboard_counts_finished_academy_courses(alex):
+    """The learning tab ranks real course completions, not the old sample learning paths."""
+    import uuid
+    from datetime import datetime
+    from app.lms_models import Course, Enrollment
+    made = []
+    with SessionLocal() as db:
+        owner = db.scalar(select(User.id).where(User.role == "InnovationAdmin").order_by(User.id))
+        users = {n: db.scalar(select(User.id).where(User.name == n)) for n in ("Wanjiku Otieno", "Brian Kamau")}
+        for status in ("published", "published", "draft"):
+            c = Course(slug=f"tmp-lb-{uuid.uuid4().hex[:10]}", title="Leaderboard test", owner_id=owner, status=status)
+            db.add(c)
+            db.flush()
+            made.append(c.id)
+        a, b, draft = made
+        now = datetime.now()
+        for uid, cid in ((users["Wanjiku Otieno"], a), (users["Wanjiku Otieno"], b),
+                         (users["Brian Kamau"], a), (users["Brian Kamau"], draft)):
+            db.add(Enrollment(user_id=uid, course_id=cid, status="completed", progress_percent=100, completed_at=now))
+        db.commit()
+    try:
+        lb = get(alex, "/api/leaderboard?tab=learning")
+        assert lb["column_label"] == "Completed courses"
+        assert [(e["name"], e["value"]) for e in lb["entries"][:2]] == [("Wanjiku Otieno", 2), ("Brian Kamau", 1)]
+        # Alex has finished nothing, and the sample learning paths no longer count.
+        assert lb["me"]["value"] == 0 and lb["me"]["summary"].endswith("0 completed courses")
+        assert lb["total"] == 10
+    finally:
+        with SessionLocal() as db:
+            db.execute(delete(Enrollment).where(Enrollment.course_id.in_(made)))
+            db.execute(delete(Course).where(Course.id.in_(made)))
+            db.commit()
 
 
 def test_challenge_filters(alex):

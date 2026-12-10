@@ -55,3 +55,22 @@ def test_video_slides_use_the_bundled_font():
         font = assemble._font(weight, 30)
         assert Path(font.path).parent == assemble.FONT_DIR, weight
     assert (assemble.FONT_DIR / "OFL.txt").is_file()                    # the font's licence travels with it
+
+
+def test_service_addresses_are_reachable_from_inside_docker(monkeypatch):
+    """One .env works on the host and in containers: local addresses change only when RUNNING_IN_DOCKER is set."""
+    from app.config import docker_reachable
+    from app.media import narration
+
+    monkeypatch.delenv("RUNNING_IN_DOCKER", raising=False)
+    assert docker_reachable("http://127.0.0.1:3000") == "http://127.0.0.1:3000"    # on the host: untouched
+
+    monkeypatch.setenv("RUNNING_IN_DOCKER", "true")
+    assert docker_reachable("http://127.0.0.1:3000") == "http://host.docker.internal:3000"
+    assert docker_reachable("http://localhost:8880/v1") == "http://host.docker.internal:8880/v1"
+    assert docker_reachable("https://ai.example.com/v1") == "https://ai.example.com/v1"   # other hosts untouched
+    assert docker_reachable("http://db:3306") == "http://db:3306"
+    assert docker_reachable("") == ""
+
+    monkeypatch.setenv("KOKORO_URL", "http://127.0.0.1:8880/v1")
+    assert narration.voice_url() == "http://host.docker.internal:8880/v1"

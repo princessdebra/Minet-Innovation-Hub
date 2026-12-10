@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Headphones, SkipBack, SkipForward } from 'lucide-react';
 import type { ContentBlock } from '../../api/lms';
-import { isScript } from './NarrationScriptEditor';
 
 /** What is listed in a lesson. When the lesson has a video, only what the video does not
     already give the learner is listed: its narration is spoken and captioned, and `covers`
@@ -11,7 +10,8 @@ export function visibleBlocks(blocks: ContentBlock[]): ContentBlock[] {
   if (!blocks.some((b) => b.block_type === 'video')) return blocks;
   const covered = new Set<number>(blocks.flatMap((b) => (
     b.block_type === 'video' && Array.isArray(b.data?.covers) ? b.data.covers as number[] : [])));
-  return blocks.filter((b) => !isNarration(b) && !isScript(b) && !covered.has(b.id));
+  // The transcript stays: it is collapsed under the video and helps anyone who cannot listen.
+  return blocks.filter((b) => !isNarration(b) && !covered.has(b.id));
 }
 
 /** True for an imported narration clip (OpenMAIC delivers one clip per spoken passage). */

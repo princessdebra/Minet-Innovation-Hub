@@ -1,5 +1,5 @@
 """Lesson videos in Course Studio: FFmpeg assembly (free), fal.ai clips (billable, approved
-by a learning administrator), and uploaded videos (e.g. from fal's browser sandbox)."""
+by a Super admin), and uploaded videos (e.g. from fal's browser sandbox)."""
 from __future__ import annotations
 
 import shutil

@@ -37,6 +37,13 @@ def asset_brief(asset: Optional[MediaAsset]) -> Optional[dict]:
 
 def block_payload(block: ContentBlock, *, for_admin: bool = False) -> dict:
     data = dict(block.data or {})
+    if block.block_type == "reading" and not for_admin:
+        from .media import reading
+        data = reading.learner_view(data)       # the answers are checked on the server
+    if block.block_type == "interactive":
+        # The page itself is served by its own locked-down endpoint, never sent inline.
+        data = {k: v for k, v in data.items() if k != "widget"}
+        data["widget_url"] = f"/api/lms/blocks/{block.id}/widget"
     payload = {
         "id": block.id,
         "block_type": block.block_type,

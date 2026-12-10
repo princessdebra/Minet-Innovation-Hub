@@ -6,7 +6,10 @@ import { JOB_STATUS_LABEL, STEP_LABEL, formatBytes, formatDate,
          type SourceMaterial, type StudioSettings } from '../../../api/lms';
 import { ErrorMsg } from '../../../components/Bits';
 import { VoicePicker } from '../../../components/lms/VoicePicker';
+import { PasteMaterial } from '../../../components/lms/PasteMaterial';
 import { AIOutputReview } from '../../../components/lms/AIOutputReview';
+import { RefineCourse } from '../../../components/lms/RefineCourse';
+import { ReadingsPanel } from '../../../components/lms/ReadingsPanel';
 
 const ACTIVE: GenerationJob['status'][] = ['queued', 'processing', 'generated', 'importing'];
 const POLL_MS = 5000;
@@ -268,6 +271,19 @@ export function GenerateTab({ course, settings, onChanged }: {
             the AI provider. Use them for a manually authored course.
           </p>
         )}
+
+        <PasteMaterial courseId={course.id} sensitivity={sensitivity}
+                       onAdded={(material, message) => {
+                         setSelected((prev) => [...prev, material.id]);
+                         onChanged(message);
+                       }} />
+
+        {selected.length > 1 && (
+          <p className="small muted notice-inline">
+            <Info size={13} /> The AI reads about 150,000 characters in total, shared between the
+            selected documents. Select only the ones this course needs.
+          </p>
+        )}
       </section>
 
       {/* ------------------------------------------------------ generation -- */}
@@ -345,6 +361,13 @@ export function GenerateTab({ course, settings, onChanged }: {
       {reviewing && live && (
         <AIOutputReview jobId={live.id} onClose={() => setReviewing(false)}
                         onDone={(message) => { setReviewing(false); onChanged(message); }} />
+      )}
+
+      {course.origin === 'ai_generated' && (
+        <RefineCourse course={course} onChanged={onChanged} />
+      )}
+      {course.origin === 'ai_generated' && (
+        <ReadingsPanel course={course} onChanged={onChanged} />
       )}
 
       {/* ---------------------------------------------------- export import -- */}

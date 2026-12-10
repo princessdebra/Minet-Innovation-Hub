@@ -12,6 +12,7 @@ from ..db import get_db
 from ..models import (CommunityMember, Experiment, InnovationType, LearningPath, MentorRequest,
                       UserPathProgress)
 from ..security import get_current_user, require_permission
+from ..textclean import CleanModel
 from ..services import path_card, path_state, progress_map
 
 router = APIRouter(prefix="/api", tags=["learning"])
@@ -99,7 +100,7 @@ def reset_path(path_id: int, request: Request, db: Session = Depends(get_db),
     return _detail(db, path, user)
 
 
-class MentorIn(BaseModel):
+class MentorIn(CleanModel):
     area: str
     message: Optional[str] = Field("", max_length=1000)
 

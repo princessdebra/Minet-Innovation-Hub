@@ -50,10 +50,7 @@ export function VerifyCertificate() {
                 <div><dt>Awarded to</dt><dd>{data.recipient_name}</dd></div>
                 <div><dt>Course</dt><dd>{data.course_title}</dd></div>
                 <div><dt>Certificate number</dt><dd>{data.certificate_number}</dd></div>
-                <div><dt>Type</dt><dd>
-                  {data.certificate_type === 'assessed_competency'
-                    ? 'Assessed competency' : 'Course completion'}
-                </dd></div>
+                <div><dt>Type</dt><dd>Course completion</dd></div>
                 <div><dt>Issued</dt><dd>{formatDate(data.issued_at)}</dd></div>
                 <div><dt>Issued by</dt><dd>{data.organisation}</dd></div>
               </dl>

@@ -1,5 +1,8 @@
 """The slides of a lesson video: one per narration passage.
 
+For an AI course each topic's narration is first joined into as few passages as possible
+(`passages`), so a topic is one slide rather than one slide per sentence or two.
+
 Each passage of the narration has its own audio clip, so a slide changes exactly when the
 voice moves on. The slides live with the narration script (`data["deck"]`). The review model
 writes any that are missing; an administrator can rewrite any of them, and those are never
@@ -9,11 +12,12 @@ Everything in the lesson's on-screen text reaches the slides, so learners need n
 the video: tables are shown as table slides, and any line the model leaves out is added to the
 slide that talks about it. More than five bullets, or a table, continue on a further screen.
 
-An entry is {for, heading, points, table, picture, by, source}:
+An entry is {for, heading, points, table, visual, picture, by, source}:
   for      the narration passage it belongs to
   by       "admin" (kept), "ai" (redrafted if its passage or the lesson text changes) or
            "basic" (made without the model; retried at the next build)
   table    rows of cells (first row = column titles), shown as its own screen, or None
+  visual   a diagram drawn in code, shown as its own screen (see visuals.py), or None
   picture  asset id of a lesson picture shown on this slide, if any
 """
 from __future__ import annotations
@@ -23,12 +27,15 @@ import html
 import json
 import logging
 import re
+from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..importer.sanitize import strip_to_text
 from ..lms_models import ContentBlock, Lesson
 from ..quality import llm
+from . import visuals
 from .narration import lesson_blocks, paragraphs_of, script_block
 
 log = logging.getLogger("minet.media.deck")
@@ -37,21 +44,34 @@ MAX_POINTS, MAX_POINT_CHARS, MAX_HEADING_CHARS = 10, 150, 90
 POINTS_PER_SCREEN, ROWS_PER_SCREEN = 5, 7                 # rows include the column titles
 MAX_ROWS, MAX_COLUMNS, MAX_CELL_CHARS = 30, 6, 200
 VERSION = "2"                     # change to have the model's slides written again
+ATTEMPTS = 3                      # the model now and then replies with something unusable
 
-SYSTEM = (
-    "You write the slides of a narrated corporate training video. The narration is split into "
-    "numbered passages. Each passage gets exactly one slide, on screen while it is spoken. For "
-    "every passage number you are asked for, write:\n"
-    "- heading: 3 to 8 words naming what THAT passage is about (neighbouring slides need "
-    "different headings; never just repeat the lesson title)\n"
-    "- points: 3 to 5 bullets, each at most 16 words, giving the ideas, steps, figures and "
-    "examples of THAT passage in the order they are spoken\n"
-    "The slides are all the learner sees, so every fact in the on-screen lesson text must be in "
-    "a bullet on the slide whose passage discusses it. Tables are shown on their own slides: do "
-    "not copy them out cell by cell.\n"
-    "Use only facts found in the passage or the on-screen lesson text; add nothing. Leave out "
-    "greetings and phrases like 'next we will'. Plain text, no markdown. Reply with JSON only: "
-    "{\"slides\": [{\"index\": number, \"heading\": string, \"points\": [string]}]}")
+# The instructions the review model writes slides by. Edit the file to change them.
+SYSTEM = (Path(__file__).resolve().parent / "prompts" / "slides.md").read_text(encoding="utf-8")
+
+# Diagrams are asked for separately, so the slide instructions stay exactly as written.
+VISUAL_SYSTEM = (
+    "You decide which slides of a narrated training video also get a diagram. The narration is "
+    "split into numbered passages. Most passages need none, and objectives, outlines, recaps and "
+    "quiz introductions never do. Give one only when the main point of a passage is something a "
+    "diagram shows better than words, or it speaks of circles, a flow, a chart or two things side "
+    "by side. A diagram is {\"type\": string, \"unit\": string, \"items\": [...]}. "
+    "type \"layers\" = things nested inside one another, outermost first, 2 to 5 items {label, note}. "
+    "type \"flow\" = steps in order, normally 1 item {label: name of the path, steps: [2 to 6 steps]}. "
+    "Use 2 items only to contrast two alternative paths; never to split one sequence in two. "
+    "type \"compare\" = two things side by side, 2 items {label, steps: [1 to 4 short points]}. "
+    "type \"grid\" = related models, categories or components, 2 to 6 items {label, note}. "
+    "type \"timeline\" = changes over time, 2 to 6 items {label: date or period, note}, only when "
+    "the passage gives the dates or periods. "
+    "type \"stats\" = important figures, 1 to 4 items {label: the figure exactly as stated, note: "
+    "what it measures}. "
+    "type \"hub\" = how parties or parts connect to one central thing, 3 to 7 items {label, note}, "
+    "the centre first, only when the passage states those connections. "
+    "type \"bars\" = figures measured in the same unit, 2 to 6 items {label, value: number}, with "
+    "unit such as \"%\", labels saying what each figure measures. Keep labels and steps under 8 "
+    "words. Use only facts in the passage or the on-screen lesson text. Reply with JSON only, "
+    "listing just the passages that get a diagram: "
+    "{\"visuals\": [{\"index\": number, \"visual\": object}]}")
 
 
 def _digest(text: str) -> str:
@@ -122,6 +142,7 @@ def _table_key(rows: list[list[str]]) -> str:
 def _shown_words(slides: list[dict]) -> set[str]:
     return _words(" ".join(
         " ".join([s["heading"] if s["by"] != "basic" else "", *s["points"],
+                  visuals.words(s["visual"]) if s.get("visual") else "",
                   *(c for row in s.get("table") or [] for c in row)]) for s in slides))
 
 
@@ -131,9 +152,11 @@ def _best_slide(slides: list[dict], text: str, allowed: list[int]) -> int:
         f"{slides[i]['for']} {slides[i]['heading']}")), -i))
 
 
-def _complete(slides: list[dict], blocks: list[ContentBlock], seen: set[str]) -> None:
-    """Add any lesson table or line that no slide shows. `seen` holds what an administrator
-    had in front of them when they last saved: anything left out then stays out."""
+def _complete(slides: list[dict], blocks: list[ContentBlock], seen: set[str],
+              add_lines: bool = True) -> None:
+    """Add any lesson table or line that no slide shows (tables only without `add_lines`).
+    `seen` holds what an administrator had in front of them when they last saved: anything
+    left out then stays out."""
     if not slides:
         return
     lines, tables = lesson_content(blocks)
@@ -155,7 +178,7 @@ def _complete(slides: list[dict], blocks: list[ContentBlock], seen: set[str]) ->
                 points = [p for p in points
                           if not _words(p) or len(_words(p) & known) / len(_words(p)) < 0.75]
             slides[i] = {**slides[i], "table": table, "points": points}
-    for line in lines:
+    for line in lines if add_lines else []:
         words = _words(line)
         if not words or _digest(line) in seen or not re.search(r"[A-Za-z]{3}", line):
             continue                      # a lone number is a label, not something to say
@@ -255,7 +278,8 @@ def fingerprint(blocks: list[ContentBlock], title: str) -> str:
     """What the slides show, for telling whether the video is up to date."""
     slides = current(blocks, title)
     parts = [["" if s["by"] == "basic" else s["heading"], s["points"], s.get("picture"),
-              s.get("table")] for s in slides]
+              s.get("table"), *([s["visual"]] if s.get("visual") else []),
+              *([s["design"]] if s.get("design") else [])] for s in slides]
     if any(s["by"] != "admin" for s in slides):       # those are redrawn from the lesson text
         parts.append(lesson_text(blocks))
     return json.dumps(parts, ensure_ascii=False)
@@ -264,12 +288,22 @@ def fingerprint(blocks: list[ContentBlock], title: str) -> str:
 def draft(paragraphs: list[str], wanted: list[int], *, title: str, on_screen: str) -> dict[int, dict]:
     """Slides from the review model for the passages in `wanted` (0-based)."""
     numbered = "\n".join(f"[{i + 1}] {p}" for i, p in enumerate(paragraphs))
-    reply = llm.ask_json(SYSTEM, f"Lesson title: {title}\n\nOn-screen lesson text:\n{on_screen[:5000]}"
-                                 f"\n\nNarration passages:\n{numbered[:30000]}\n\nWrite the slides "
-                                 f"for passages: {', '.join(str(i + 1) for i in wanted)}")
-    rows = reply.get("slides") if isinstance(reply, dict) else reply
+    request = (f"Lesson title: {title}\n\nOn-screen lesson text:\n{on_screen[:5000]}"
+               f"\n\nNarration passages:\n{numbered[:30000]}\n\nWrite the slides "
+               f"for passages: {', '.join(str(i + 1) for i in wanted)}")
+    # Without the model a slide can only copy sentences from the narration, so try again first.
+    for attempt in range(1, ATTEMPTS + 1):
+        try:
+            rows = _rows(llm.ask_json(SYSTEM, request))
+            if not rows:
+                raise llm.ReviewModelError("The reply held no slides.")
+            break
+        except llm.ReviewModelError as exc:
+            if attempt == ATTEMPTS:
+                raise
+            log.warning("Slides for '%s', attempt %s: %s Trying again.", title, attempt, exc)
     out: dict[int, dict] = {}
-    for row in rows if isinstance(rows, list) else []:
+    for row in rows:
         try:
             i = int(row["index"]) - 1
             heading, points = clean(row.get("heading"), row.get("points"))
@@ -281,14 +315,84 @@ def draft(paragraphs: list[str], wanted: list[int], *, title: str, on_screen: st
         known = f"{paragraphs[i]} {on_screen}".replace(",", "")
         points = [p for p in points if all(
             n in known for n in re.findall(r"\d{2,}(?:\.\d+)?|\d+(?:\.\d+)?%", p.replace(",", "")))]
-        out[i] = {"heading": heading, "points": points}
+        out[i] = {"heading": heading, "points": points, "visual": None}
+    for i, visual in _diagrams(request, title).items():
+        if i in out and visuals.figures_found(visual, f"{paragraphs[i]} {on_screen}"):
+            out[i]["visual"] = visual
     return out
+
+
+def _rows(reply) -> list[dict]:
+    """The slides in a reply, each with its passage number as "index". The instructions ask for
+    {"1": {heading, points}, ...}; a list of slides is understood too."""
+    if isinstance(reply, dict) and isinstance(reply.get("slides"), (list, dict)):
+        reply = reply["slides"]
+    if isinstance(reply, dict):
+        if "heading" in reply:
+            reply = [reply]
+        else:
+            reply = [{**value, "index": int(re.sub(r"\D", "", str(key)))}
+                     for key, value in reply.items()
+                     if isinstance(value, dict) and re.sub(r"\D", "", str(key))]
+    if not isinstance(reply, list):
+        return []
+    return [{"index": row.get("passage_number"), **row} for row in reply if isinstance(row, dict)]
+
+
+def _diagrams(request: str, title: str) -> dict[int, dict]:
+    """Diagrams for the passages that call for one (0-based). Slides do without if this fails."""
+    try:
+        reply = llm.ask_json(VISUAL_SYSTEM, request.replace("Write the slides for passages:",
+                                                            "Decide on diagrams for passages:"))
+    except llm.ReviewModelError as exc:
+        log.warning("Diagrams for '%s' not chosen: %s", title, exc)
+        return {}
+    rows = reply.get("visuals", reply.get("slides")) if isinstance(reply, dict) else reply
+    out: dict[int, dict] = {}
+    for row in rows if isinstance(rows, list) else []:
+        try:
+            i, visual = int(row["index"]) - 1, visuals.clean(row.get("visual"))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+        if visual:
+            out[i] = visual
+    return out
+
+
+def passages(paragraphs: list[str], at_least: int = 1) -> list[str]:
+    """One topic's narration as the passages its slides are made for: joined into as few as
+    stay within SLIDE_PASSAGE_CHARS (0 keeps one per paragraph), but at least `at_least`,
+    so that every table of the topic has a slide to go on."""
+    limit = config.SLIDE_PASSAGE_CHARS
+    if limit <= 0 or len(paragraphs) < 2:
+        return list(paragraphs)
+    total = sum(len(p) + 1 for p in paragraphs)
+    count = min(len(paragraphs), max(at_least, -(-total // limit)))
+    share = total / count                   # aim for passages of about the same length
+    out: list[str] = []
+    done = 0
+    for number, paragraph in enumerate(paragraphs):
+        left = len(paragraphs) - number     # paragraphs still to place, this one included
+        new = (not out or len(out[-1]) + 1 + len(paragraph) > limit
+               or (len(out) < count and (done + len(paragraph) / 2 > share * len(out)
+                                         or left <= count - len(out))))
+        if new:
+            out.append(paragraph)
+        else:
+            out[-1] = f"{out[-1]} {paragraph}"
+        done += len(paragraph) + 1
+    return out
+
+
+def topic_passages(paragraphs: list[str], blocks: list) -> list[str]:
+    return passages(paragraphs, max(1, len(lesson_content(blocks)[1])))
 
 
 def draft_topic(title: str, paragraphs: list[str], blocks: list) -> list[dict]:
     """Slides for one topic of an AI course, before any lesson exists: one per narration
     passage, written by the review model (plain ones if it is unavailable), with the
-    topic's tables and any on-screen line the model left out added."""
+    topic's tables added. On-screen lines the model left out are added only when passages
+    are single paragraphs: a joined passage's slide is meant to stay short."""
     slides = [basic_slide(p, title) for p in paragraphs]
     if slides and llm.configured():
         try:
@@ -298,7 +402,7 @@ def draft_topic(title: str, paragraphs: list[str], blocks: list) -> list[dict]:
                              "by": "ai"}
         except llm.ReviewModelError as exc:
             log.warning("Slides for '%s' not written by the model: %s", title, exc)
-    _complete(slides, blocks, set())
+    _complete(slides, blocks, set(), add_lines=config.SLIDE_PASSAGE_CHARS <= 0)
     return slides
 
 
@@ -359,12 +463,15 @@ def save(db: Session, lesson: Lesson, edited: list[dict]) -> None:
         heading, points = clean(item["heading"], item["points"])
         picture = item.get("picture") if item.get("picture") in available else None
         table = clean_table(item.get("table")) or None
+        visual = visuals.clean(item.get("visual"))
+        look = visuals.clean_design(item.get("design"))
         old = previous.get(paragraph)
         untouched = old and (old.get("heading"), old.get("points"), old.get("table"),
-                             old.get("picture")) == (heading, points, table, picture)
+                             old.get("picture"), old.get("visual"), old.get("design") or {}) == (
+                                 heading, points, table, picture, visual, look)
         slides.append(dict(old) if untouched else {
             "for": paragraph, "heading": heading, "points": points, "table": table,
-            "picture": picture,
+            "picture": picture, "visual": visual, **({"design": look} if look else {}),
             "by": "admin", "source": source})
     lines, tables = lesson_content(blocks)
     seen = sorted({_digest(x) for x in lines} | {_table_key(t) for t in tables})

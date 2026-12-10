@@ -2,25 +2,28 @@
 by a learning administrator), and uploaded videos (e.g. from fal's browser sandbox)."""
 from __future__ import annotations
 
+import base64
+import io
 import shutil
 import tempfile
 from datetime import datetime
 from pathlib import Path
 from typing import Literal, Optional
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..activity import record
 from ..db import get_db
 from ..integrations import fal_video, gemini_image
-from ..lms_models import AssessmentQuestion, Course, CourseModule, Lesson, MediaJob
+from ..lms_models import AssessmentQuestion, Course, CourseModule, Lesson, MediaAsset, MediaJob
 from ..media import deck, jobs as media
-from ..media import freshness, illustrate, narration, probe
+from ..media import assemble, design, freshness, illustrate, narration, probe, refine, visuals
 from ..quality import llm
 from ..security import require_permission
-from ..storage import sanitize_filename
+from ..storage import get_storage, sanitize_filename
 
 router = APIRouter(prefix="/api/lms/admin", tags=["lms-media"])
 
@@ -115,7 +118,9 @@ class SlideIn(BaseModel):
     points: list[str] = Field(default_factory=list, max_length=20)
     table: Optional[list[list[str]]] = Field(None, max_length=deck.MAX_ROWS)
     narration: str = Field(max_length=narration.MAX_PARAGRAPH_CHARS)
+    visual: Optional[dict] = None
     picture: Optional[int] = None
+    design: Optional[dict] = None
 
 
 class SlidesIn(BaseModel):
@@ -157,12 +162,37 @@ def get_slides(lesson_id: int, db: Session = Depends(get_db),
     course = db.get(Course, module.course_id) if module else None
     return {"lesson_title": lesson.title, "course_title": course.title if course else "",
             "slides": [{"heading": s["heading"], "points": s["points"], "narration": s["for"],
-                        "table": s.get("table"),
-                        "picture": s.get("picture")} for s in slides],
+                        "table": s.get("table"), "visual": s.get("visual"),
+                        "picture": s.get("picture"), "design": s.get("design")} for s in slides],
             "pictures": [{"asset_id": int(b.data["asset_id"]),
                           "caption": b.data.get("caption") or b.title or "Picture",
                           "src": f"/api/lms/assets/{int(b.data['asset_id'])}"}
                          for b in deck.picture_blocks(blocks)]}
+
+
+class RefineIn(BaseModel):
+    instruction: str = Field(min_length=5, max_length=2000)
+
+
+@router.post("/lessons/{lesson_id}/refine")
+def refine_lesson(lesson_id: int, payload: RefineIn, request: Request, db: Session = Depends(get_db),
+                  user=Depends(require_permission("course:edit"))):
+    """The AI's proposed improvement of one lesson, from an instruction. Nothing is saved:
+    keeping it is a normal save of the slides (PUT .../slides)."""
+    lesson = _lesson(db, lesson_id)
+    module = db.get(CourseModule, lesson.module_id)
+    course = db.get(Course, module.course_id) if module else None
+    originals = deck.current(narration.lesson_blocks(db, lesson.id), lesson.title)
+    try:
+        result = refine.propose(lesson.title, course.title if course else "", originals,
+                                payload.instruction)
+    except refine.RefineError as exc:
+        raise HTTPException(502, str(exc))
+    record(db, request, user, "admin.lesson_refined",
+           f'Asked the AI to improve lesson "{lesson.title}": {payload.instruction[:200]}',
+           "lesson", lesson.id)
+    db.commit()
+    return {"lesson_id": lesson.id, "lesson_title": lesson.title, **result}
 
 
 @router.post("/lessons/{lesson_id}/slides/photos", status_code=201)
@@ -434,3 +464,108 @@ def upload_illustration(lesson_id: int, file: UploadFile = File(...), caption: s
     db.commit()
     media.auto_rebuild(db, lesson, user.id)
     return job_payload(job)
+
+
+# ---------------------------------------------------------------------------
+# slide preview and the company's video style
+# ---------------------------------------------------------------------------
+
+class PreviewSlide(BaseModel):
+    heading: str = Field("", max_length=200)
+    points: list[str] = Field(default_factory=list, max_length=20)
+    table: Optional[list[list[str]]] = Field(None, max_length=30)
+    visual: Optional[dict] = None
+    picture: Optional[int] = None
+    design: Optional[dict] = None
+
+
+class PreviewIn(BaseModel):
+    slide: PreviewSlide
+    course_title: str = Field("", max_length=300)
+    lesson_title: str = Field("", max_length=300)
+    counter: str = Field("", max_length=20)
+    previous: str = Field("", max_length=20)
+    brand: Optional[dict] = None          # to try a style before saving it
+
+
+@router.post("/slides/preview")
+def preview_slide(payload: PreviewIn, db: Session = Depends(get_db),
+                  _=Depends(require_permission("course:edit"))):
+    """One slide as the video will show it. Nothing is saved."""
+    item = payload.slide
+    heading, points = deck.clean(item.heading, item.points)
+    slide = {"heading": heading, "points": points[:deck.MAX_POINTS],
+             "table": deck.clean_table(item.table) or None, "visual": visuals.clean(item.visual),
+             "design": visuals.clean_design(item.design)}
+    picture = None
+    if item.picture:
+        asset = db.get(MediaAsset, item.picture)
+        storage = get_storage()
+        if asset and asset.mime_type in ("image/png", "image/jpeg", "image/webp") \
+                and storage.exists(asset.storage_key):
+            picture = storage.path(asset.storage_key)
+    slide["picture"] = item.picture if picture else None
+    stored = design.load_brand()
+    brand = design.clean_brand({**stored, **(payload.brand or {}), "logo": stored["logo"]})
+    images, layout, note = assemble.preview(
+        slide, course_title=payload.course_title, lesson_title=payload.lesson_title, brand=brand,
+        counter=payload.counter, picture=picture, previous=payload.previous)
+    if item.visual and not slide["visual"]:
+        note = "The diagram is not complete yet, so it is not shown."
+    screens = []
+    for image in images:
+        out = io.BytesIO()
+        image.resize((960, 540)).save(out, "JPEG", quality=86)
+        screens.append("data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode("ascii"))
+    return {"screens": screens, "layout": layout, "note": note}
+
+
+class VideoStyleIn(BaseModel):
+    primary: str = Field(max_length=7)
+    accent: str = Field(max_length=7)
+    secondary: str = Field(max_length=7)
+    font: str = Field(max_length=20)
+    theme: str = Field(max_length=10)
+    footer: str = Field("", max_length=60)
+
+
+def _style_payload(brand: dict) -> dict:
+    return {"brand": brand, "fonts": [{"id": key, "name": name} for key, name in
+                                      design.FAMILY_NAMES.items()]}
+
+
+@router.get("/video-style")
+def get_video_style(_=Depends(require_permission("course:edit"))):
+    return _style_payload(design.load_brand())
+
+
+@router.put("/video-style")
+def set_video_style(payload: VideoStyleIn, _=Depends(require_permission("course:publish"))):
+    """The look of every video built from now on."""
+    for key in ("primary", "accent", "secondary"):
+        if not design.is_colour(getattr(payload, key)):
+            raise _invalid({key: "Use a colour such as #E21A22."})
+    return _style_payload(design.save_brand({**payload.model_dump(), "logo": design.load_brand()["logo"]}))
+
+
+@router.post("/video-style/logo", status_code=201)
+def upload_video_logo(file: UploadFile = File(...), _=Depends(require_permission("course:publish"))):
+    payload = file.file.read(4 * 1024 * 1024 + 1)
+    if len(payload) > 4 * 1024 * 1024:
+        raise _invalid({"logo": "The logo must be under 4 MB."})
+    try:
+        from PIL import Image
+        with Image.open(io.BytesIO(payload)) as img:
+            img.verify()
+            extension = {"PNG": "png", "JPEG": "jpg", "WEBP": "webp"}[img.format]
+    except Exception:  # noqa: BLE001 - anything unreadable is refused
+        raise _invalid({"logo": "Use a PNG, JPEG or WebP image."})
+    design.BRAND_DIR.mkdir(parents=True, exist_ok=True)
+    (design.BRAND_DIR / f"logo.{extension}").write_bytes(payload)
+    return _style_payload(design.save_brand({**design.load_brand(), "logo": f"logo.{extension}"}))
+
+
+@router.delete("/video-style/logo")
+def remove_video_logo(_=Depends(require_permission("course:publish"))):
+    """Back to the Minet logo."""
+    return _style_payload(design.save_brand({**design.load_brand(), "logo": ""}))

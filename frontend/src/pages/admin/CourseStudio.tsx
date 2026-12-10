@@ -1,11 +1,13 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Plus, Search } from 'lucide-react';
+import { AlertTriangle, BarChart3, Plus, Palette, Search, Trash2 } from 'lucide-react';
 import { ApiError, api, useApi } from '../../api/client';
+import { useApp } from '../../state/AppContext';
 import { COURSE_STATUS_LABEL, formatDate, formatMinutes,
          type AdminCourse, type AdminCourseList, type StudioSettings } from '../../api/lms';
 import { PageHeader } from '../../components/PageHeader';
 import { Modal } from '../../components/Modal';
+import { VideoStyleModal } from '../../components/lms/VideoStyleModal';
 import { ErrorMsg, Loading, Tabs } from '../../components/Bits';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -114,11 +116,66 @@ function NewCourseModal({ settings, onClose }:
   );
 }
 
+function DeleteCourseModal({ course, onClose, onDeleted }:
+  { course: AdminCourse; onClose: () => void; onDeleted: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const lessons = course.lesson_count ?? 0;
+  const learners = course.learner_count ?? 0;
+  const certificates = course.certificate_count ?? 0;
+  const many = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+  async function remove() {
+    setBusy(true); setMessage(null);
+    try {
+      await api.del(`/lms/admin/courses/${course.id}`);
+      onDeleted();
+    } catch (err) {
+      setMessage(err instanceof ApiError ? err.message : 'Could not delete the course.');
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Delete this course?" onClose={onClose}>
+      <p>Are you sure you want to delete <strong>{course.title}</strong>?</p>
+      <p className="muted">
+        This permanently removes the course, its {many(lessons, 'lesson')}, quizzes, source
+        material and videos. It cannot be undone.
+      </p>
+      {(learners > 0 || certificates > 0) && (
+        <div className="card notice notice--orange">
+          <AlertTriangle size={18} />
+          <div>
+            <strong>
+              {many(learners, 'learner')} enrolled and {many(certificates, 'certificate')} issued.
+            </strong>
+            <div className="small">Their progress and certificates for this course are deleted too.
+              To keep those records, archive the course instead.</div>
+          </div>
+        </div>
+      )}
+      {message && <p className="field__error">{message}</p>}
+      <div className="studioform__actions">
+        <button type="button" className="btn btn--primary" onClick={remove} disabled={busy}>
+          {busy ? 'Deleting...' : 'Yes, delete course'}
+        </button>
+        <button type="button" className="btn btn--outline" onClick={onClose} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 export function CourseStudio() {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
+  const [styling, setStyling] = useState(false);
+  const [deleting, setDeleting] = useState<AdminCourse | null>(null);
+  const { can } = useApp();
 
   const params = new URLSearchParams({ per_page: '50' });
   if (status !== 'all') params.set('status', status);
@@ -159,6 +216,11 @@ export function CourseStudio() {
             <Link to="/admin/analytics" className="btn btn--outline btn--compact">
               <BarChart3 size={14} /> Analytics
             </Link>
+            {can('course:edit') && (
+              <button className="btn btn--outline btn--compact" onClick={() => setStyling(true)}>
+                <Palette size={14} /> Video style
+              </button>
+            )}
             <button className="btn btn--primary btn--compact" onClick={() => setCreating(true)}>
               <Plus size={15} /> New course
             </button>
@@ -214,6 +276,12 @@ export function CourseStudio() {
                   <td className="muted">{formatDate(course.updated_at)}</td>
                   <td className="table__action">
                     <Link to={`/admin/course-studio/${course.id}`} className="cta">Open</Link>
+                    {can('course:archive') && (
+                      <button type="button" className="icon-btn table__delete" title="Delete course"
+                              aria-label={`Delete ${course.title}`} onClick={() => setDeleting(course)}>
+                        <Trash2 size={16} />
+                      </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -221,6 +289,13 @@ export function CourseStudio() {
           </table>
         </div>
       )}
+
+      {deleting && (
+        <DeleteCourseModal course={deleting} onClose={() => setDeleting(null)}
+                           onDeleted={() => { setDeleting(null); reload(); }} />
+      )}
+
+      {styling && <VideoStyleModal canEdit={can('course:publish')} onClose={() => setStyling(false)} />}
 
       {creating && (
         <NewCourseModal settings={settings.data} onClose={() => { setCreating(false); reload(); }} />

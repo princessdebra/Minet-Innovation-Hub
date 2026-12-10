@@ -7,6 +7,7 @@ Schema changes are managed with Alembic (`alembic upgrade head`). This script
 remains the quickest way to stand up a fresh development database; it stamps
 Alembic at head afterwards so migrations stay usable.
 """
+import re
 import sys
 
 from sqlalchemy import create_engine, func, inspect, select, text, update
@@ -104,6 +105,8 @@ def schema_differences() -> list:
 
 def main(reset: bool) -> None:
     name = database_name()
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,64}", name):      # it is placed inside a SQL statement
+        raise SystemExit(f"Unsafe database name {name!r}: use letters, digits and underscores.")
     server = create_engine(server_url(), isolation_level="AUTOCOMMIT")
     with server.connect() as conn:
         conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{name}` "

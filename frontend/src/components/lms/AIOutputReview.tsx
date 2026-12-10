@@ -4,8 +4,9 @@ import { ApiError, api, useApi } from '../../api/client';
 import type { AIOutput } from '../../api/lms';
 import { Modal } from '../Modal';
 import { ErrorMsg, Loading } from '../Bits';
-import { MAX_POINTS, SlideCard, blankDraft, bullets, fromDraft, toDraft,
+import { MAX_POINTS, SlideCard, blankDraft, bullets, copyDraft, fromDraft, toDraft,
          type Photo, type SlideDraft } from './SlideCard';
+import { visualProblem } from './DiagramEditor';
 
 type Scene = AIOutput['scenes'][number];
 type Slides = Record<number, SlideDraft[]>;      // by topic number
@@ -52,6 +53,7 @@ export function AIOutputReview({ jobId, onClose, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextKey = useRef(1000);
+  const [layouts, setLayouts] = useState<Record<number, string>>({});   // by slide key, from the preview
   const fileInput = useRef<HTMLInputElement>(null);
   const attachTo = useRef<{ topic: number; key: number } | null>(null);
 
@@ -98,6 +100,11 @@ export function AIOutputReview({ jobId, onClose, onDone }: {
     setTopic(topic, [...list.slice(0, index + 1), blankDraft(nextKey.current++), ...list.slice(index + 1)]);
   }
 
+  function duplicate(topic: number, index: number) {
+    const list = slides?.[topic] ?? [];
+    setTopic(topic, [...list.slice(0, index + 1), copyDraft(list[index], nextKey.current++), ...list.slice(index + 1)]);
+  }
+
   async function attach(file: File) {
     const target = attachTo.current;
     if (!target) return;
@@ -128,6 +135,11 @@ export function AIOutputReview({ jobId, onClose, onDone }: {
         if (bad >= 0) {
           setError(`Topic ${scene.number}, slide ${bad + 1}: add a heading and what the narrator says `
             + `(at most ${MAX_POINTS} bullet points).`);
+          return;
+        }
+        const broken = (slides[scene.number] ?? []).findIndex((s) => visualProblem(s.visual));
+        if (broken >= 0) {
+          setError(`Topic ${scene.number}, slide ${broken + 1}: ${visualProblem(slides[scene.number][broken].visual)}.`);
           return;
         }
       }
@@ -223,7 +235,11 @@ export function AIOutputReview({ jobId, onClose, onDone }: {
                         {scene.description && <p className="small muted">{scene.description}</p>}
                         {topicSlides.map((slide, i) => (
                           <SlideCard key={slide.key} slide={slide} label={`Slide ${i + 1} of ${topicSlides.length}`}
-                                     eyebrow={lessonTitle} footer={`${data.course_title}  •  Minet Innovation Hub`}
+                                     lessonTitle={lessonTitle} courseTitle={data.course_title}
+                                     previous={i > 0 ? layouts[topicSlides[i - 1].key] : ''}
+                                     onLayout={(layout) => setLayouts((all) => (all[slide.key] === layout
+                                       ? all : { ...all, [slide.key]: layout }))}
+                                     onDuplicate={() => duplicate(scene.number, i)}
                                      counter={`${offset + i + 1} / ${count}`} photos={photos}
                                      uploading={uploading === slide.key}
                                      onChange={(patch) => update(scene.number, i, patch)}
@@ -254,7 +270,8 @@ export function AIOutputReview({ jobId, onClose, onDone }: {
                             <ul className="aireview__options">
                               {q.options.map((o, n) => (
                                 <li key={n} className={o.correct ? 'is-correct' : ''}>
-                                  {o.correct && <Check size={13} aria-label="Correct answer" />} {o.text}
+                                  {o.correct && <Check size={13} aria-label="Correct answer" />}{' '}
+                                  <strong>{String.fromCharCode(65 + n)}.</strong> {o.text}
                                 </li>
                               ))}
                             </ul>

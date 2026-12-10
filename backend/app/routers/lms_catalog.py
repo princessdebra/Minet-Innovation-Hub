@@ -9,20 +9,21 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..lms_models import (Assessment, AssessmentAttempt, Certificate, Course, CourseModule,
-                          Enrollment, Lesson, LessonProgress, MediaAsset)
+from ..lms_models import (ReadingAnswer, Assessment, AssessmentAttempt, Certificate, Course, CourseModule,
+                          ContentBlock, Enrollment, Lesson, LessonProgress, MediaAsset)
 from ..lms_serializers import (asset_brief, certificate_payload, course_card,
                                enrollment_payload, lesson_payload, module_payload)
 from ..lms_services import (completion_blockers, course_lessons, get_or_create_enrollment,
                             issue_certificate_if_earned, mark_lesson_complete,
                             mark_lesson_started, recalculate_progress, verification_url)
 from ..academy_activity import log_progress, snapshot
-from ..security import get_current_user, require_permission
+from ..security import get_current_user, has_permission, require_permission
 
 router = APIRouter(prefix="/api/lms", tags=["lms-learning"])
 
@@ -148,7 +149,8 @@ def course_detail(course_id: int, db: Session = Depends(get_db), user=Depends(ge
             "assessments": [{"id": a.id, "title": a.title,
                              "pass_percent": a.pass_percent,
                              "required": a.is_required_for_completion} for a in assessments],
-            "blockers": completion_blockers(db, enrollment, course) if enrollment else [],
+            "blockers": completion_blockers(db, enrollment, course)
+            if enrollment and not enrollment.completed_at else [],
         },
         "certificate": certificate_payload(
             certificate, verification_url=verification_url(certificate.verification_code))
@@ -171,6 +173,25 @@ def enrol(course_id: int, request: Request, db: Session = Depends(get_db),
 # ---------------------------------------------------------------------------
 # Lesson player
 # ---------------------------------------------------------------------------
+
+def _reading_answers(db: Session, user_id: int, lesson_id: int) -> dict:
+    """What this learner answered in the lesson's reading, with the right answer for the ones they missed."""
+    from ..media import reading as readings
+    rows = list(db.scalars(select(ReadingAnswer).where(
+        ReadingAnswer.user_id == user_id, ReadingAnswer.lesson_id == lesson_id)))
+    block = readings.block_of(db, lesson_id) if rows else None
+    out = {}
+    for a in rows:
+        try:
+            checked = readings.check(block.data, a.question_id, a.option) if block else {}
+        except ValueError:
+            continue                                  # the question was edited away
+        out[str(a.question_id)] = {"option": a.option, "correct": checked.get("correct", a.correct),
+                                   "correct_option": checked.get("correct_option", ""),
+                                   "explanation": checked.get("explanation", ""),
+                                   "first_correct": a.first_correct, "attempts": a.attempts}
+    return out
+
 
 @router.get("/lessons/{lesson_id}")
 def get_lesson(lesson_id: int, request: Request, db: Session = Depends(get_db),
@@ -204,7 +225,28 @@ def get_lesson(lesson_id: int, request: Request, db: Session = Depends(get_db),
         "assessments": [{"id": a.id, "title": a.title, "required": a.is_required_for_completion}
                         for a in assessments],
         "enrollment": enrollment_payload(enrollment),
+        "reading_answers": _reading_answers(db, user.id, lesson.id),
     }
+
+
+WIDGET_CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+              "img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; "
+              "form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+
+
+@router.get("/blocks/{block_id}/widget", response_class=HTMLResponse)
+def block_widget(block_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
+    """An interactive activity, exactly as the AI generated it. It is shown in a frame with no access
+    to the site (sandbox, no same-origin) and a policy that lets it run its own scripts and styles
+    but load nothing and call nothing."""
+    block = db.get(ContentBlock, block_id)
+    if not block or block.block_type != "interactive" or not (block.data or {}).get("widget"):
+        raise HTTPException(404, "Not found")
+    if not has_permission(user, "course:edit"):
+        _lesson_in_published_course(db, block.lesson_id)
+    return HTMLResponse(block.data["widget"], headers={
+        "Content-Security-Policy": WIDGET_CSP, "X-Frame-Options": "SAMEORIGIN",
+        "Referrer-Policy": "no-referrer", "Cache-Control": "private, no-store"})
 
 
 class CompleteIn(BaseModel):

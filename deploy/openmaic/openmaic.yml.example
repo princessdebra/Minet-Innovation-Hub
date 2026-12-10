@@ -23,7 +23,10 @@ slots:
   llm:
     model: xeai:deepseek-v4.1-flash
     fallback: xeai:glm-5.3-flash
-  tts: kokoro:kokoro-v1
+  # Off: Minet records the narration itself, after the AI output is reviewed, and does not keep
+  # OpenMAIC's audio. Recording it twice made generation far slower and, on a slow machine, paused
+  # runs on OpenMAIC's 30 s limit per clip. With AI_OUTPUT_REVIEW=false set "tts: kokoro:kokoro-v1".
+  tts: null
   image: null
   video: null
 

@@ -20,7 +20,7 @@ import mimetypes
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from .. import config
@@ -746,7 +746,10 @@ def tick(db: Session) -> bool:
     job = db.scalar(select(MediaJob).where(
         MediaJob.status.in_(("queued", "processing")),
         (MediaJob.next_poll_at.is_(None)) | (MediaJob.next_poll_at <= now))
-        .order_by(MediaJob.id).limit(1))
+        # Recording is the slow part, so it waits its turn behind everything else: each
+        # lesson's video is then built as soon as its narration is ready, instead of after
+        # the whole course has been recorded.
+        .order_by(case((MediaJob.kind == "renarrate", 1), else_=0), MediaJob.id).limit(1))
     if not job:
         return False
     if job.kind == "assemble_video":

@@ -41,6 +41,5 @@ if __name__ == "__main__":
         role = sys.argv[sys.argv.index("--role") + 1]
         args = [a for a in args if a != role]
     if not args or role not in ROLES:
-        sys.exit(__doc__ + "
-Roles: " + ", ".join(ROLES))
+        sys.exit(__doc__ + "\nRoles: " + ", ".join(ROLES))
     main(args[0], args[1] if len(args) > 1 else "Super Admin", role)

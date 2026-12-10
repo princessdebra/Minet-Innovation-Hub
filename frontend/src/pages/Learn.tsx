@@ -69,7 +69,8 @@ export function Learn() {
 
   return (
     <>
-      <PageHeader title="Learn & connect" />
+      <PageHeader title="Innovation Academy"
+                  subtitle="Practical courses built around the challenges and initiatives you are working on." />
       {current && <ContinueHero item={current} />}
       <LevelCard />
       {others.length > 0 && (

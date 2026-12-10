@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from .. import config
+from .. import config, filecheck
 from ..activity import record
 from ..db import get_db
 from ..importer.archive import ArchiveError, validate_upload_size
@@ -25,10 +25,11 @@ from ..importer.mapper import import_archive
 from ..importer.maic import PlanError, apply_plan, extract_document, preview_document
 from ..importer.report import ImportReport
 from ..importer.sanitize import sanitize_html, sanitizer_available
+from ..integrations import web_material
 from ..integrations.openmaic import (OpenMAICClient, material_extension_supported)
-from ..lms_models import (JOB_ACTIVE_STATUSES, Assessment, AssessmentQuestion, ContentBlock,
-                          Course, CourseModule, GenerationJob, Lesson, MediaAsset, MediaJob,
-                          SourceMaterial)
+from ..lms_models import (JOB_ACTIVE_STATUSES, Assessment, AssessmentQuestion, Certificate,
+                          ContentBlock, Course, CourseModule, Enrollment, GenerationJob, Lesson,
+                          MediaAsset, MediaJob, SourceMaterial)
 from ..lms_serializers import (asset_brief, course_admin_payload, job_payload,
                                material_payload, module_payload, lesson_payload,
                                assessment_payload)
@@ -176,12 +177,19 @@ def list_courses(status: Optional[str] = None, category: Optional[str] = None,
         select(GenerationJob.course_id).where(
             GenerationJob.status.in_(JOB_ACTIVE_STATUSES))).all()}
 
+    learner_counts = dict(db.execute(
+        select(Enrollment.course_id, func.count()).group_by(Enrollment.course_id)).all())
+    certificate_counts = dict(db.execute(
+        select(Certificate.course_id, func.count()).group_by(Certificate.course_id)).all())
+
     return {
         "total": total, "page": page, "per_page": per_page,
         "courses": [{
             **course_admin_payload(course, thumbnail=_thumbnail(db, course)),
             "lesson_count": lesson_counts.get(course.id, 0),
             "has_active_job": course.id in active_jobs,
+            "learner_count": learner_counts.get(course.id, 0),
+            "certificate_count": certificate_counts.get(course.id, 0),
         } for course in rows],
         "categories": [c for (c,) in db.execute(
             select(Course.category).where(Course.category.is_not(None)).distinct()).all()],
@@ -285,6 +293,9 @@ def upload_thumbnail(course_id: int, file: UploadFile = File(...),
                                      max_bytes=10 * 1024 * 1024)
     except ValueError as exc:
         raise _invalid({"file": str(exc)})
+    problem = filecheck.check_stored(storage, stored, filename, images_only=True)
+    if problem:
+        raise _invalid({"file": problem})
     asset = MediaAsset(
         original_filename=filename, stored_filename=stored.stored_filename,
         storage_key=stored.storage_key, mime_type=mime, size_bytes=stored.size_bytes,
@@ -371,6 +382,52 @@ def unpublish_course(course_id: int, request: Request, db: Session = Depends(get
     record(db, request, user, "admin.course_unpublished", f'Unpublished course "{course.title}"', "course", course.id)
     db.commit()
     return course_admin_payload(course)
+
+
+def _course_files(db: Session, course: Course) -> list[MediaAsset]:
+    """The files that exist only for this course: uploads, source material, audio, videos."""
+    lesson_ids = [l.id for m in course.modules for l in m.lessons]
+    ids = {course.thumbnail_asset_id}
+    ids.update(db.scalars(select(MediaAsset.id).where(or_(
+        MediaAsset.course_id == course.id, MediaAsset.lesson_id.in_(lesson_ids or [-1])))))
+    ids.update(db.scalars(select(SourceMaterial.asset_id).where(SourceMaterial.course_id == course.id)))
+    ids.update(db.scalars(select(GenerationJob.export_asset_id).where(GenerationJob.course_id == course.id)))
+    for pair in db.execute(select(MediaJob.output_asset_id, MediaJob.caption_asset_id)
+                           .where(MediaJob.course_id == course.id)):
+        ids.update(pair)
+    ids.update(db.scalars(select(ContentBlock.asset_id).where(ContentBlock.lesson_id.in_(lesson_ids or [-1]))))
+    ids.discard(None)
+    if not ids:
+        return []
+    # Never take away a file that another course also uses.
+    ids -= set(db.scalars(select(ContentBlock.asset_id).where(
+        ContentBlock.asset_id.in_(ids), ContentBlock.lesson_id.not_in(lesson_ids or [-1]))))
+    ids -= set(db.scalars(select(Course.thumbnail_asset_id).where(
+        Course.thumbnail_asset_id.in_(ids), Course.id != course.id)))
+    ids -= set(db.scalars(select(SourceMaterial.asset_id).where(
+        SourceMaterial.asset_id.in_(ids), SourceMaterial.course_id != course.id)))
+    return list(db.scalars(select(MediaAsset).where(MediaAsset.id.in_(ids or {-1}))))
+
+
+@router.delete("/courses/{course_id}", status_code=204)
+def delete_course(course_id: int, request: Request, db: Session = Depends(get_db),
+                  user=Depends(require_permission("course:archive"))):
+    """Permanently remove a course with its lessons, quizzes, learner records and files."""
+    course = _course(db, course_id)
+    title = course.title
+    files = _course_files(db, course)
+    keys = [asset.storage_key for asset in files]
+    for asset in files:
+        asset.deleted_at = asset.deleted_at or datetime.now()
+    db.delete(course)           # the database removes everything that belongs to it
+    record(db, request, user, "admin.course_deleted", f'Deleted course "{title}"', "course", course_id)
+    db.commit()
+    # Only once the course is really gone; a file that cannot be removed is merely left over.
+    for key in keys:
+        try:
+            get_storage().delete(key)
+        except OSError:
+            log.warning("Course %s deleted, but the file %s could not be removed", course_id, key)
 
 
 @router.post("/courses/{course_id}/archive")
@@ -555,6 +612,16 @@ def _clean_block_data(block_type: str, data: dict) -> dict:
     return cleaned
 
 
+def _settle_lesson_flag(db: Session, lesson_id: int) -> None:
+    """A lesson stops saying "Needs review" once none of its blocks does."""
+    lesson = db.get(Lesson, lesson_id)
+    if lesson and lesson.needs_review and not db.scalar(
+            select(ContentBlock.id).where(ContentBlock.lesson_id == lesson_id,
+                                          ContentBlock.needs_review.is_(True)).limit(1)):
+        lesson.needs_review = False
+        db.commit()
+
+
 @router.post("/lessons/{lesson_id}/blocks", status_code=201)
 def create_block(lesson_id: int, payload: BlockIn, db: Session = Depends(get_db),
                  _=Depends(require_permission("course:edit"))):
@@ -584,6 +651,7 @@ def update_block(block_id: int, payload: BlockIn, db: Session = Depends(get_db),
         if not payload.needs_review:
             block.import_note = None
     db.commit()
+    _settle_lesson_flag(db, block.lesson_id)
     _refresh_video(db, block.lesson_id, user.id)
     return {"id": block.id}
 
@@ -605,6 +673,7 @@ def delete_block(block_id: int, db: Session = Depends(get_db),
     db.delete(block)
     refresh_durations(db, db.get(Lesson, lesson_id))
     db.commit()
+    _settle_lesson_flag(db, lesson_id)
     if not was_video:
         _refresh_video(db, lesson_id, user.id)
 
@@ -641,12 +710,26 @@ def upload_material(course_id: int, request: Request, file: UploadFile = File(..
         stored = storage.save_stream(f"courses/{course.id}/materials", filename, file.file)
     except ValueError as exc:
         raise _invalid({"file": str(exc)})
+    problem = filecheck.check_stored(storage, stored, filename)
+    if problem:
+        record(db, request, user, "security.upload_blocked",
+               f'Blocked upload "{filename}" to "{course.title}": {problem}', "course", course.id)
+        db.commit()
+        raise _invalid({"file": problem})
 
+    mime = file.content_type or mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    material = _add_material(db, course, user, filename, mime, stored, sensitivity)
+    record(db, request, user, "admin.material_uploaded",
+           f'Uploaded source material "{filename}" ({sensitivity}) to "{course.title}"', "course", course.id)
+    db.commit()
+    return material_payload(material)
+
+
+def _add_material(db: Session, course: Course, user, filename: str, mime: str, stored,
+                  sensitivity: str) -> SourceMaterial:
     asset = MediaAsset(
         original_filename=filename, stored_filename=stored.stored_filename,
-        storage_key=stored.storage_key,
-        mime_type=file.content_type or mimetypes.guess_type(filename)[0]
-        or "application/octet-stream",
+        storage_key=stored.storage_key, mime_type=mime,
         size_bytes=stored.size_bytes, checksum=stored.checksum, kind="source",
         visibility="private", course_id=course.id, uploaded_by_id=user.id)
     db.add(asset)
@@ -655,10 +738,54 @@ def upload_material(course_id: int, request: Request, file: UploadFile = File(..
                               uploaded_by_id=user.id, sensitivity=sensitivity)
     db.add(material)
     db.flush()
+    return material
+
+
+class TextMaterialIn(BaseModel):
+    title: str = Field("", max_length=120)
+    text: str = Field(min_length=1, max_length=web_material.MAX_DOCUMENT_CHARS - 1000)
+    sensitivity: str = "internal"
+    read_links: bool = True
+
+
+@router.post("/courses/{course_id}/materials/text", status_code=201)
+def add_text_material(course_id: int, payload: TextMaterialIn, request: Request,
+                      db: Session = Depends(get_db),
+                      user=Depends(require_permission("course:material:upload"))):
+    """Pasted text, plus the public pages it links to, saved as one source document."""
+    course = _course(db, course_id)
+    if payload.sensitivity not in SENSITIVITIES:
+        raise _invalid({"sensitivity": f"Choose one of: {', '.join(SENSITIVITIES)}."})
+    notes = payload.text.strip()
+    if not notes:
+        raise _invalid({"text": "Paste some text or links first."})
+    links = web_material.find_links(notes) if payload.read_links else []
+    if len(links) > web_material.MAX_LINKS:
+        raise _invalid({"text": (
+            f"This text has {len(links)} links. At most {web_material.MAX_LINKS} can be read at "
+            "once: remove some, or add the rest as a second document.")})
+
+    pages = web_material.fetch_pages(links)
+    own_words = notes
+    for link in web_material.find_links(notes):
+        own_words = own_words.replace(link, "").replace(link.removeprefix("https://"), "")
+    if pages and not any(p.ok for p in pages) and len(own_words.strip()) < 200:
+        raise _invalid({"text": "None of the links could be read, so nothing was added. "
+                        + " ".join(f"{p.url}: {p.error}" for p in pages[:5])})
+
+    title = " ".join(payload.title.replace("/", "-").replace("\\", "-").split()) or "Pasted material"
+    document, report = web_material.compose(title, notes, pages)
+    filename = sanitize_filename(f"{title}.md")
+    stored = get_storage().save_bytes(f"courses/{course.id}/materials", filename,
+                                      document.encode("utf-8"))
+    material = _add_material(db, course, user, filename, "text/markdown", stored,
+                             payload.sensitivity)
     record(db, request, user, "admin.material_uploaded",
-           f'Uploaded source material "{filename}" ({sensitivity}) to "{course.title}"', "course", course.id)
+           f'Added pasted source material "{filename}" ({payload.sensitivity}, '
+           f'{sum(p.ok for p in pages)} of {len(pages)} links read) to "{course.title}"',
+           "course", course.id)
     db.commit()
-    return material_payload(material)
+    return {"material": material_payload(material), "links": report, "characters": len(document)}
 
 
 @router.get("/courses/{course_id}/materials")
@@ -830,7 +957,9 @@ class PlanSlide(BaseModel):
     heading: str = Field(max_length=200)
     points: list[str] = Field(default_factory=list, max_length=20)
     table: Optional[list[list[str]]] = Field(None, max_length=30)
+    visual: Optional[dict] = None
     picture: Optional[int] = None
+    design: Optional[dict] = None
 
 
 class PlanLesson(BaseModel):

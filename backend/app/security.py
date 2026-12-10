@@ -208,9 +208,26 @@ def get_current_user(user: User = Depends(get_session_user)) -> User:
     return user
 
 
+def _log_denied(request: Request, user: User, permission: str) -> None:
+    """Keep a record of every refused action, so repeated attempts can be noticed."""
+    from .activity import client_ip
+    from .db import SessionLocal
+    from .models import ActivityLog
+    try:
+        with SessionLocal() as db:
+            db.add(ActivityLog(
+                user_id=user.id, actor_email=user.email, action="security.access_denied",
+                category="security", ip=client_ip(request),
+                summary=f"Refused {request.method} {request.url.path[:200]} (needs {permission})"))
+            db.commit()
+    except Exception:  # noqa: BLE001 - never let logging change the answer
+        pass
+
+
 def require_permission(permission: str):
-    def dependency(user: User = Depends(get_current_user)) -> User:
+    def dependency(request: Request, user: User = Depends(get_current_user)) -> User:
         if not has_permission(user, permission):
+            _log_denied(request, user, permission)
             raise HTTPException(403, f"Missing permission: {permission}")
         return user
     return dependency

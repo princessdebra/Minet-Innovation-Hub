@@ -17,6 +17,12 @@ const STEPS = ['Acknowledgement and reference ID', 'Initial triage by Innovation
   'Clarification or sponsor assigned', 'Review, test or route to owner'];
 const NOT_SURE_HINT = 'We can help classify it';
 
+const Req = () => <span className="req" aria-hidden="true"> *</span>;
+
+/** The challenge's own account of the problem, to start the submitter off. */
+const problemFrom = (c: ChallengeDetailData) =>
+  (c.background || c.how_might_we || '').replace(/\s*This is illustrative context[^.]*\./, '').trim();
+
 function FormStep({ n, title, hint }: { n: number; title: string; hint: string }) {
   return (
     <div className="form-step">
@@ -38,6 +44,7 @@ export function SubmitIdea() {
   const [notice, setNotice] = useState<string | null>(null);
   const [done, setDone] = useState<{ id: number; reference_id: string } | null>(null);
   const loadedDraft = useRef<number | null>(null);
+  const prefilled = useRef('');
 
   const draftParam = params.get('draft');
   const challengeParam = params.get('challenge');
@@ -61,7 +68,9 @@ export function SubmitIdea() {
   useEffect(() => {
     if (!challengeParam || draftParam) return;
     api.get<ChallengeDetailData>(`/challenges/${challengeParam}`).then((c) => {
-      setForm((f) => ({ ...f, challenge_id: c.id }));
+      prefilled.current = problemFrom(c);
+      // Never over the top of something already typed.
+      setForm((f) => ({ ...f, challenge_id: c.id, problem: f.problem || prefilled.current }));
       setChallengeTitle(c.title);
     }).catch(() => undefined);
   }, [challengeParam, draftParam]);
@@ -151,34 +160,39 @@ export function SubmitIdea() {
           </div>
           {challengeTitle && (
             <p className="linked-challenge"><Target size={15} /> Linked challenge: <strong>{challengeTitle}</strong>
-              <button type="button" className="linkbtn" onClick={() => { set('challenge_id', null); setChallengeTitle(null); }}>Remove</button>
+              <button type="button" className="linkbtn" onClick={() => {
+                set('challenge_id', null); setChallengeTitle(null);
+                if (form.problem === prefilled.current) set('problem', '');
+              }}>Remove</button>
             </p>
           )}
 
+          <p className="small muted">Fields marked<Req /> are required to submit.</p>
+
           <FormStep n={1} title="The problem" hint="Who is affected, what could change and why it matters." />
           <div className="field" data-invalid={inv('title')}>
-            <label htmlFor="title">Idea title</label>
-            <input id="title" value={form.title} maxLength={160} placeholder="A clear, short description"
+            <label htmlFor="title">Idea title<Req /></label>
+            <input id="title" aria-required="true" value={form.title} maxLength={160} placeholder="A clear, short description"
                    onChange={(e) => set('title', e.target.value)} aria-invalid={!!errors.title} />
             {err('title')}
           </div>
           <div className="field-row">
             <div className="field" data-invalid={inv('problem')}>
-              <label htmlFor="problem">Problem or opportunity</label>
-              <textarea id="problem" rows={4} value={form.problem} placeholder="Who experiences the problem and when?"
+              <label htmlFor="problem">Problem or opportunity<Req /></label>
+              <textarea id="problem" aria-required="true" rows={4} value={form.problem} placeholder="Who experiences the problem and when?"
                         onChange={(e) => set('problem', e.target.value)} aria-invalid={!!errors.problem} />
               {err('problem')}
             </div>
             <div className="field" data-invalid={inv('solution')}>
-              <label htmlFor="solution">Proposed solution</label>
-              <textarea id="solution" rows={4} value={form.solution} placeholder="What could be done differently?"
+              <label htmlFor="solution">Proposed solution<Req /></label>
+              <textarea id="solution" aria-required="true" rows={4} value={form.solution} placeholder="What could be done differently?"
                         onChange={(e) => set('solution', e.target.value)} aria-invalid={!!errors.solution} />
               {err('solution')}
             </div>
           </div>
           <div className="field" data-invalid={inv('expected_value')}>
-            <label htmlFor="value">Expected value or benefit</label>
-            <input id="value" value={form.expected_value} placeholder="Customer, colleague, cost, revenue, risk or speed"
+            <label htmlFor="value">Expected value or benefit<Req /></label>
+            <input id="value" aria-required="true" value={form.expected_value} placeholder="Customer, colleague, cost, revenue, risk or speed"
                    onChange={(e) => set('expected_value', e.target.value)} aria-invalid={!!errors.expected_value} />
             {err('expected_value')}
           </div>
@@ -191,7 +205,7 @@ export function SubmitIdea() {
 
           <FormStep n={2} title="Classify the idea" hint="Your best guess is fine. The Innovation team will help refine it." />
           <div className="field" data-invalid={inv('horizon')}>
-            <span className="field__label">Potential innovation horizon</span>
+            <span className="field__label">Potential innovation horizon<Req /></span>
             <div className="choice-row" role="radiogroup" aria-label="Potential innovation horizon">
               {[...reference.horizons.map((h) => ({ name: h.name, hint: h.short_description })),
                 { name: 'Not sure', hint: NOT_SURE_HINT }].map((h) => (
@@ -208,7 +222,7 @@ export function SubmitIdea() {
           </div>
 
           <div className="field" data-invalid={inv('type_ids')}>
-            <span className="field__label">Relevant innovation type(s)</span>
+            <span className="field__label">Relevant innovation type(s)<Req /></span>
             <fieldset className="types">
               <legend className="small">Doblin model: select all that apply</legend>
               <div className="types__grid">

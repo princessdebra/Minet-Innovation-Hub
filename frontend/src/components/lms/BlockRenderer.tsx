@@ -135,6 +135,17 @@ export function BlockRenderer({ block }: { block: ContentBlock }) {
         </div>
       );
 
+    case 'interactive':
+      // The activity as the AI generated it. The frame has no access to the site: scripts only run
+      // inside it, and the server sends a policy that stops it loading or calling anything.
+      return (
+        <div className="block">
+          {block.title && <h3 className="block__title">{block.title}</h3>}
+          <iframe className="block__widget" title={block.title || 'Interactive activity'}
+                  sandbox="allow-scripts" loading="lazy" src={str(data.widget_url)} />
+        </div>
+      );
+
     case 'knowledge_check':
     case 'unsupported':
       return (

@@ -38,8 +38,9 @@ export function Home() {
       <section className="hero">
         <div className="hero__copy">
           <span className="hero__eyebrow">Innovation starts with all of us</span>
-          <h2>{greeting()}, {first}. What would you like to improve today?</h2>
-          <p>Improve what we do today. Explore new opportunities. Create what comes next. Discover business challenges, develop your capabilities and turn promising ideas into measurable value.</p>
+          <h2>{greeting()}, {first}.</h2>
+          <h3 className="hero__headline">What can we improve today?</h3>
+          <p>Discover challenges, unlock capabilities, and transform bold ideas into measurable value.</p>
           <div className="hero__actions">
             <Link to="/ideas/new" className="btn btn--primary">Submit an idea <ArrowRight size={14} /></Link>
             <Link to="/explore" className="btn btn--ghost">Browse challenges</Link>
@@ -154,7 +155,7 @@ export function Home() {
               <ChevronRight size={16} />
             </Link>
             <Link to="/learn" className="linklist__item">
-              <div><strong>Learn and connect</strong>
+              <div><strong>Innovation Academy</strong>
                 <span>Build practical skills and find people to collaborate with • Courses and mentors</span></div>
               <ChevronRight size={16} />
             </Link>

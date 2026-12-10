@@ -120,6 +120,46 @@ notified of a promotion. Course completions are shown as evidence, but nobody is
 - Every sign-in, failure, lockout, password change, role change, level change and approval is written to the activity log,
   which never records passwords. A test fails if a new route is left open to signed-out visitors.
 
+## Pasted text and links as course material
+
+On a course's *Material & AI* tab, administrators can paste text and links instead of uploading a file. The API reads
+up to 15 of the linked public pages (web pages, PDFs and text files) and saves them, with the pasted text, as one
+source document. It refuses private and local network addresses, including through redirects
+(`backend/app/integrations/web_material.py`). Pages that need a sign-in or only work with scripts cannot be read. Some
+sites, Wikipedia among them, answer only if `WEB_READER_CONTACT` is set in `backend/.env`. OpenMAIC reads about 150,000
+characters of source material (see `deploy/OPENMAIC.md`), so very long pages are shortened to fit.
+
+## Quiz answer order
+
+AI-written questions have their answer options mixed when they are imported, and letters in the explanations are
+rewritten to match. Set `SHUFFLE_QUIZ_OPTIONS=false` in `backend/.env` to keep the AI's own order.
+
+## Slides in AI courses
+
+The video of an AI course has one slide per topic, with the topic's table (if any) on a screen of its own. A topic
+whose narration is longer than `SLIDE_PASSAGE_CHARS` (default 3500) gets more slides; `0` gives one slide per narration
+paragraph.
+
+## Animated lesson videos
+
+In narrated lesson videos, headings, bullets and table rows arrive as the narrator reaches them, screens fade into one
+another and a bar along the bottom shows progress (`backend/app/media/animate.py`). Videos made earlier change only when
+they are rebuilt. Set `VIDEO_ANIMATION=false` in `backend/.env` for still slides.
+
+## Slide diagrams
+
+The model that writes AI-course slides may add a diagram: nested circles, a flowchart, two side-by-side panels or a
+bar chart, drawn in code (`backend/app/media/visuals.py`) on a screen of its own. A chart is dropped if one of its
+figures is not in the narration or lesson text. The slide editor shows an outline and can remove a diagram.
+
+## Prompts for AI courses
+
+The generator (OpenMAIC) writes the first narration. Before review, the review model rewrites it by
+`backend/app/media/prompts/narration.md`: no named presenter, no talk about the course or about a layout, and fitted to
+the course's planned minutes. A rewrite that adds anything is rejected and the original kept
+(`AI_NARRATION_EDIT=false` turns this off). Slides are written by `backend/app/media/prompts/slides.md`. Restart the
+worker after editing either file.
+
 ## Optional services
 
 **Narration voice.** Follow `voice/README.md` (a few commands and a 350 MB model download). Then

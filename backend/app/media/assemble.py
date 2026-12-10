@@ -2,6 +2,10 @@
 
     intro card (course + lesson) -> slide frame(s) while the narration plays -> summary card
 
+Videos are 1920x1080. How a slide looks is decided by layouts.py from the slide's own data
+and the company brand (design.py). With VIDEO_ANIMATION (the default) the parts of a slide
+arrive as they are spoken about (see animate.py) and a thin bar shows how far the video has got.
+
 Narration clips are the lesson's own imported audio, in order. Captions come from the
 lesson's narration script: one paragraph per clip when they line up (the importer writes
 them that way), otherwise spread across the narration by word count. Captions are
@@ -11,6 +15,7 @@ captions of their own text.
 """
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,38 +25,18 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..importer.sanitize import strip_to_text
 from ..lms_models import ContentBlock, Course, Lesson, MediaAsset
 from ..storage import get_storage
-from . import deck
+from . import animate, deck, design, layouts, visuals
+from .design import H, W
 from .freshness import signature
 from .narration import paragraphs_of, script_block
 from .probe import FFMPEG, MediaInvalid, probe
 
-W, H = 1280, 720
-# The certificate's palette and proportions (reference/minet certificate):
-# a red rule across the top, a wide left margin, the logo opposite it, a short red
-# rule under the heading, and a thin footer rule over small grey labels.
-RED, INK, MUTED, BG = (226, 26, 34), (15, 23, 42), (100, 116, 139), (255, 255, 255)
-RULE, FAINT = (226, 232, 240), (248, 250, 252)
-MARGIN, TOP_BAR = 104, 8
 INTRO_S, OUTRO_S = 3.0, 4.0
-LOGO_PATHS = [Path(__file__).resolve().parents[3] / "frontend" / "src" / "assets" / "minet-logo.png",
-              Path(__file__).resolve().parents[3] / "reference" / "minet-logo-supplied.png"]
-FONT_DIR = Path(__file__).resolve().parent / "fonts"
-# The slides use the font bundled with Minet (Inter, the website's own font) so a video looks
-# the same wherever it is built; system fonts are only a fallback if those files are missing.
-BUNDLED = {"regular": str(FONT_DIR / "Inter-Regular.woff"), "light": str(FONT_DIR / "Inter-Regular.woff"),
-           "bold": str(FONT_DIR / "Inter-SemiBold.woff")}
-FONT_CANDIDATES = {
-    "regular": [BUNDLED["regular"], "C:/Windows/Fonts/segoeui.ttf", "C:/Windows/Fonts/arial.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
-    "bold": [BUNDLED["bold"], "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf",
-             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"],
-    "light": [BUNDLED["light"], "C:/Windows/Fonts/segoeuil.ttf", "C:/Windows/Fonts/segoeui.ttf",
-              "C:/Windows/Fonts/arial.ttf",
-              "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"],
-}
+FONT_DIR = design.FONT_DIR
 
 
 class AssemblyError(RuntimeError):
@@ -74,169 +59,7 @@ class Assembled:
 
 
 def _font(weight: str, size: int):
-    from PIL import ImageFont
-    for path in FONT_CANDIDATES[weight]:
-        if Path(path).exists():
-            return ImageFont.truetype(path, size)
-    return ImageFont.load_default(size=size)
-
-
-def _wrap(draw, text: str, font, width: int) -> list[str]:
-    lines: list[str] = []
-    for para in text.split("\n"):
-        words, line = para.split(), ""
-        for word in words:
-            trial = f"{line} {word}".strip()
-            if draw.textlength(trial, font=font) <= width:
-                line = trial
-            else:
-                if line:
-                    lines.append(line)
-                line = word
-        if line:
-            lines.append(line)
-    return lines
-
-
-def _logo(img) -> int:
-    """The Minet logo at the top right, as on the certificate. Returns its bottom edge."""
-    from PIL import Image
-    for path in LOGO_PATHS:
-        if not path.exists():
-            continue
-        try:
-            with Image.open(path) as src:
-                logo = src.convert("RGBA")
-        except OSError:
-            continue
-        logo.thumbnail((210, 58))
-        # The supplied file has a white background rather than transparency.
-        mask = logo.split()[3] if logo.mode == "RGBA" and logo.getchannel("A").getextrema()[0] < 255 else None
-        img.paste(logo, (W - MARGIN - logo.width, 46), mask)
-        return 46 + logo.height
-    return 46
-
-
-def _spaced(d, xy, text: str, font, fill, tracking: float = 1.6) -> None:
-    """Letter-spaced small caps, the certificate's label style."""
-    x, y = xy
-    for ch in text:
-        d.text((x, y), ch, font=font, fill=fill)
-        x += d.textlength(ch, font=font) + tracking
-
-
-def _chrome(img, d, *, eyebrow: str, footer: str, kicker: str = "") -> None:
-    d.rectangle([0, 0, W, TOP_BAR], fill=RED)
-    bottom = _logo(img)
-    if kicker:
-        _spaced(d, (W - MARGIN - d.textlength(kicker, font=_font("regular", 13))
-                    - 1.6 * len(kicker), bottom + 8), kicker, _font("regular", 13), MUTED)
-    _spaced(d, (MARGIN, 52), eyebrow.upper()[:52], _font("bold", 15), MUTED, 2.0)
-    d.line([MARGIN, H - 74, W - MARGIN, H - 74], fill=RULE, width=2)
-    _spaced(d, (MARGIN, H - 58), footer.upper()[:96], _font("regular", 13), MUTED, 1.2)
-
-
-def _title(d, text: str, y: int, *, size: int, colour=INK, rule: bool = True) -> int:
-    font = _font("light" if size >= 48 else "bold", size)
-    for line in _wrap(d, text, font, W - MARGIN * 2)[:3]:
-        d.text((MARGIN, y), line, font=font, fill=colour)
-        y += int(size * 1.22)
-    if rule:
-        y += 14
-        d.rectangle([MARGIN, y, MARGIN + 92, y + 4], fill=RED)
-        y += 26
-    return y
-
-
-def _cover(path: Path, *, course: str, title: str, position: str, footer: str) -> None:
-    """The opening card, laid out like the certificate's hero."""
-    from PIL import Image, ImageDraw
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    _chrome(img, d, eyebrow=course, footer=footer, kicker="KENYA \u2022 INNOVATION HUB")
-    _spaced(d, (MARGIN, 214), "THIS LESSON COVERS", _font("bold", 15), MUTED, 2.0)
-    y = _title(d, title, 250, size=58, colour=RED)
-    if position:
-        d.text((MARGIN, y + 4), position, font=_font("regular", 24), fill=MUTED)
-    img.save(path)
-
-
-def _frame(path: Path, *, eyebrow: str, title: str, body: list[str], footer: str,
-           picture: Path | None = None, counter: str = "") -> None:
-    """A content slide: heading, bullets and, optionally, a picture beside them."""
-    from PIL import Image, ImageDraw, ImageOps
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    _chrome(img, d, eyebrow=eyebrow, footer=footer[:76] if counter else footer)
-    if counter:
-        font = _font("bold", 14)
-        d.text((W - MARGIN - d.textlength(counter, font=font), H - 59), counter, font=font, fill=MUTED)
-    y = _title(d, title, 136, size=42)
-    width = W - MARGIN * 2
-    if picture:
-        with Image.open(picture) as src:
-            art = ImageOps.exif_transpose(src).convert("RGBA")
-        if body:
-            box = (500, H - 100 - y)
-            width -= box[0] + 36
-        else:
-            box = (width, H - 100 - y)
-        art.thumbnail(box)
-        left = W - MARGIN - art.width if body else MARGIN + (width - art.width) // 2
-        img.paste(art, (left, y + max(0, (box[1] - art.height) // 2)), art)
-    # The largest text size at which every bullet fits.
-    for size in (30, 27, 24, 21, 19):
-        font, line_h = _font("regular", size), int(size * 1.4)
-        wrapped = [_wrap(d, item, font, width - 46) for item in body]
-        if y + sum(line_h * len(w) + 16 for w in wrapped) <= H - 92:
-            break
-    for lines in wrapped:
-        if y + line_h * len(lines) > H - 88:
-            break
-        d.ellipse([MARGIN + 2, y + line_h // 2 - 4, MARGIN + 12, y + line_h // 2 + 6], fill=RED)
-        for line in lines:
-            d.text((MARGIN + 32, y), line, font=font, fill=INK)
-            y += line_h
-        y += 16
-    img.save(path)
-
-
-def _table_frame(path: Path, *, eyebrow: str, title: str, rows: list[list[str]], footer: str,
-                 counter: str = "") -> None:
-    """A table slide: column titles on a tinted row, columns sized to their text."""
-    from PIL import Image, ImageDraw
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    _chrome(img, d, eyebrow=eyebrow, footer=footer[:76] if counter else footer)
-    if counter:
-        font = _font("bold", 14)
-        d.text((W - MARGIN - d.textlength(counter, font=font), H - 59), counter, font=font, fill=MUTED)
-    top = _title(d, title, 136, size=36)
-    width, columns = W - MARGIN * 2, len(rows[0])
-    weight = [min(60, max(10, max(len(r[c]) for r in rows))) for c in range(columns)]
-    widths = [int(width * w / sum(weight)) for w in weight]
-    for size in (24, 21, 19, 17, 15, 13):
-        line_h, pad = int(size * 1.35), max(6, size // 2)
-        cells = [[_wrap(d, cell, _font("bold" if n == 0 else "regular", size), widths[c] - pad * 2)
-                  for c, cell in enumerate(row)] for n, row in enumerate(rows)]
-        heights = [max(1, max(len(x) for x in row)) * line_h + pad * 2 for row in cells]
-        if top + sum(heights) <= H - 90:
-            break
-    y = top
-    for n, row in enumerate(cells):
-        if y + heights[n] > H - 78:
-            break
-        if n == 0:
-            d.rectangle([MARGIN, y, MARGIN + sum(widths), y + heights[n]], fill=(241, 245, 249))
-        x = MARGIN
-        for c, lines in enumerate(row):
-            d.rectangle([x, y, x + widths[c], y + heights[n]], outline=RULE, width=2)
-            for k, line in enumerate(lines):
-                d.text((x + pad, y + pad + k * line_h), line,
-                       font=_font("bold" if n == 0 else "regular", size), fill=INK)
-            x += widths[c]
-        y += heights[n]
-    img.save(path)
+    return design.font(weight, size)
 
 
 def _screens(slide: dict) -> list[tuple[str, list, float]]:
@@ -246,35 +69,89 @@ def _screens(slide: dict) -> list[tuple[str, list, float]]:
     step = deck.POINTS_PER_SCREEN
     for i in range(0, len(points), step):
         screens.append(("points", points[i:i + step]))
-    if rows and slide.get("picture") and not screens:
+    if (rows or slide.get("visual")) and slide.get("picture") and not screens:
         screens.append(("points", []))
     if rows:
         body, per = rows[1:] or [], deck.ROWS_PER_SCREEN - 1
         for i in range(0, max(1, len(body)), per):
             screens.append(("table", [rows[0], *body[i:i + per]]))
+    if slide.get("visual"):
+        screens.append(("visual", slide["visual"]))
     if not screens:
         screens.append(("points", []))
-    weights = [max(8, len(" ".join(c if kind == "points" else " ".join(c) for c in content).split()))
+    weights = [max(30, len(visuals.words(content).split())) if kind == "visual" else
+               max(8, len(" ".join(c if kind == "points" else " ".join(c) for c in content).split()))
                for kind, content in screens]
     return [(kind, content, w / sum(weights)) for (kind, content), w in zip(screens, weights)]
 
 
-def _image_frame(path: Path, *, eyebrow: str, picture: Path, caption: str, footer: str) -> None:
-    from PIL import Image, ImageDraw
-    img = Image.new("RGB", (W, H), BG)
-    d = ImageDraw.Draw(img)
-    _chrome(img, d, eyebrow=eyebrow, footer=footer)
-    box_w, box_h = W - MARGIN * 2, H - 300
-    with Image.open(picture) as src:
-        art = src.convert("RGBA")
-    art.thumbnail((box_w, box_h))
-    top = 128 + (box_h - art.height) // 2
-    img.paste(art, (MARGIN + (box_w - art.width) // 2, top), art)
-    y = 128 + box_h + 18
-    for line in _wrap(d, caption, _font("regular", 24), W - MARGIN * 2)[:2]:
-        d.text((MARGIN, y), line, font=_font("regular", 24), fill=MUTED)
-        y += 32
-    img.save(path)
+def draw_screen(what: str, content, slide: dict, *, title: str, brand: dict, eyebrow: str,
+                footer: str, counter: str, secs: float, narration: str = "",
+                picture: Path | None = None, first: bool = True, previous: str = ""):
+    """(layout, background, layers) for one screen of a slide. The video and the editor's
+    preview both come from here, so they cannot differ."""
+    look = slide.get("design") or {}
+    common = dict(eyebrow=eyebrow, footer=footer, counter=counter, secs=secs, narration=narration)
+    if what == "visual":
+        layout = layouts.VISUAL_LAYOUT[content["type"]]
+        ctx = layouts.make_ctx(layout, brand, look, **common)
+        return (layout, *layouts.visual_screen(ctx, title, content))
+    if what == "table":
+        ctx = layouts.make_ctx("table", brand, look, **common)
+        return ("table", *layouts.table(ctx, title, content))
+    picture = picture if first else None
+    layout = layouts.choose(content, picture=picture, wanted=look.get("layout") or "auto",
+                            previous=previous)
+    ctx = layouts.make_ctx(layout, brand, look, **common)
+    base, layers = layouts.text_screen(layout, ctx, title, content, picture=picture,
+                                       subtitle=look.get("subtitle", "") if first else "")
+    if picture and layout != "image":       # a chosen layout without room for the picture
+        ctx = layouts.make_ctx("image", brand, look, **common)
+        base, layers = layouts.image(ctx, title, content, picture, look.get("subtitle", ""))
+        layout = "image"
+    return layout, base, layers
+
+
+def narration_parts(narration: str, shares: list[float]) -> list[str]:
+    """The part of a passage heard while each of its screens is shown."""
+    if len(shares) <= 1:
+        return [narration]
+    sentences = [x for x in re.split(r"(?<=[.!?])\s+", narration) if x.strip()]
+    total = sum(len(x.split()) for x in sentences) or 1
+    parts: list[list[str]] = [[] for _ in shares]
+    spoken, screen, edge = 0, 0, shares[0]
+    for sentence in sentences:
+        while screen < len(shares) - 1 and spoken / total >= edge - 1e-9:
+            screen += 1
+            edge += shares[screen]
+        parts[screen].append(sentence)
+        spoken += len(sentence.split())
+    return [" ".join(p) for p in parts]
+
+
+def preview(slide: dict, *, course_title: str, lesson_title: str, brand: dict, counter: str = "",
+            picture: Path | None = None, previous: str = "") -> tuple[list, str, str]:
+    """The finished screens of one slide, drawn exactly as the video draws them:
+    (pictures, layout of the last screen, why a chosen layout was not used)."""
+    heading = slide["heading"] or lesson_title
+    footer = "  •  ".join(x for x in (course_title[:70], brand["footer"]) if x)
+    wanted = (slide.get("design") or {}).get("layout")
+    images, note, layout = [], "", previous
+    for n, (what, content, _) in enumerate(_screens(slide)):
+        before = layout
+        layout, base, layers = draw_screen(
+            what, content, slide, title=heading, brand=brand, eyebrow=lesson_title[:70],
+            footer=footer, counter=counter, secs=10, picture=picture, first=n == 0, previous=before)
+        images.append(animate.still(base, layers))
+        if wanted and what == "points" and layout != wanted and not note:
+            name = layouts.TEXT_LAYOUTS[wanted]
+            if wanted == "image" and not picture:
+                note = "Attach a photo to use the picture layout."
+            elif not layouts.fits(wanted, content):
+                note = f"These bullet points do not fit the {name} layout, so another one is used."
+            else:
+                note = f"A slide with a photo uses the picture layout instead of {name}."
+    return images, layout, note
 
 
 def _slide_points(text: str) -> tuple[str, list[str]]:
@@ -284,16 +161,40 @@ def _slide_points(text: str) -> tuple[str, list[str]]:
     return lines[0], [ln for ln in lines[1:] if len(ln) > 2][:8]
 
 
+CAPTION_WORDS = 14
+
+
+def _phrases(text: str) -> list[str]:
+    """Captions of at most CAPTION_WORDS words that end where a sentence or clause does."""
+    out: list[str] = []
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        words = sentence.split()
+        while len(words) > CAPTION_WORDS:
+            cut = next((i + 1 for i in range(CAPTION_WORDS - 1, 5, -1)
+                        if words[i][-1] in ",;:\u2014"), 0)
+            cut = cut or min(CAPTION_WORDS, (len(words) + 1) // 2)
+            out.append(" ".join(words[:cut]))
+            words = words[cut:]
+        if words:
+            if out and len(words) <= 4 and len(out[-1].split()) + len(words) <= CAPTION_WORDS:
+                out[-1] = f"{out[-1]} {' '.join(words)}"
+            else:
+                out.append(" ".join(words))
+    return out or [""]
+
+
 def _cues(paragraphs: list[str], clip_durations: list[float], offset: float) -> list[tuple[float, float, str]]:
-    """Caption cues of at most ~14 words, timed to the narration."""
+    """Caption cues timed to the narration, never crossing from one audio clip to the next."""
     cues: list[tuple[float, float, str]] = []
 
     def spread(text: str, start: float, length: float) -> None:
-        words = text.split()
-        chunks = [" ".join(words[i:i + 14]) for i in range(0, len(words), 14)] or [""]
-        step = length / len(chunks)
-        for i, chunk in enumerate(chunks):
-            cues.append((start + i * step, start + (i + 1) * step, chunk))
+        chunks = _phrases(text)
+        weights = [len(c) + 8 for c in chunks]          # longer captions stay longer
+        at = start
+        for chunk, weight in zip(chunks, weights):
+            until = at + length * weight / sum(weights)
+            cues.append((at, until, chunk))
+            at = until
 
     total = sum(clip_durations)
     if paragraphs and len(paragraphs) == len(clip_durations):
@@ -335,12 +236,22 @@ FFMPEG_THREADS = ["-threads", "2"]   # leave cores free for narration and the AP
 def _run(cmd: list[str], what: str) -> None:
     cmd = [cmd[0], *FFMPEG_THREADS, *cmd[1:]] if cmd and cmd[0] == FFMPEG else cmd
     try:
-        subprocess.run(cmd, capture_output=True, check=True, timeout=900, **_low_priority())
+        subprocess.run(cmd, capture_output=True, check=True, timeout=1800, **_low_priority())
     except subprocess.CalledProcessError as exc:
         tail = (exc.stderr or b"").decode("utf-8", "replace")[-600:]
         raise AssemblyError(f"FFmpeg failed while {what}: {tail}") from exc
     except subprocess.TimeoutExpired as exc:
         raise AssemblyError(f"FFmpeg timed out while {what}.") from exc
+
+
+def _picture_graph(total: float, accent: str) -> list[str]:
+    """FFmpeg options for the video stream: input 0, with a progress bar when animated."""
+    if not config.VIDEO_ANIMATION:
+        return ["-map", "0:v", "-vf", "fps=25,format=yuv420p"]
+    bar = f"color=c=0x{accent[1:]}:s={W}x6:r=25:d={total:.3f}[bar]"
+    return ["-filter_complex", f"{bar};[0:v]fps=25[v];[v][bar]overlay=x='-w+w*t/{total:.3f}':y=H-h:"
+                               f"eof_action=repeat,fade=t=out:st={max(0.0, total - 0.6):.3f}:d=0.6,"
+                               "format=yuv420p[out_v]", "-map", "[out_v]"]
 
 
 def assemble_lesson(db: Session, lesson: Lesson, course: Course, *, position: str = "") -> Assembled:
@@ -416,50 +327,62 @@ def assemble_lesson(db: Session, lesson: Lesson, course: Course, *, position: st
             durations = slide_secs
         total = INTRO_S + sum(slide_secs) + OUTRO_S
 
-        footer = f"{course.title}  •  Minet Innovation Hub"
-        _cover(work / "f0.png", course=course.title[:60], title=lesson.title,
-               position=position, footer="Minet Kenya Innovation Hub")
-        frames = [("f0.png", INTRO_S)]
+        brand = design.load_brand()
+        footer = "  •  ".join(x for x in (course.title[:70], brand["footer"]) if x)
+        frames: list[tuple[str, float]] = []
+        shown_last = None                           # the picture on screen, to fade from
+
+        def show(prefix: str, base, layers, secs: float, zoom: float = 0.0) -> None:
+            nonlocal frames, shown_last
+            if config.VIDEO_ANIMATION:
+                made, shown_last = animate.sequence(work, prefix, base, layers, secs, shown_last, zoom)
+                frames += made
+            else:
+                animate.save_frame(animate.still(base, layers), work / f"{prefix}.jpg")
+                frames.append((f"{prefix}.jpg", secs))
+
+        opening = layouts.make_ctx("cover", brand, eyebrow=course.title[:70], footer=brand["footer"],
+                                   secs=INTRO_S)
+        show("a0", *layouts.section(opening, lesson.title, kicker=position or "This lesson covers"),
+             INTRO_S, zoom=0.018)
         key_points: list[str] = []
         chapters = [{"title": "Intro", "start": 0.0}]
         clock = INTRO_S
+        previous_layout = ""
         for i, ((kind, index), secs) in enumerate(zip(shown, slide_secs), start=1):
             start_at = clock
             clock += secs
+            eyebrow = lesson.title[:70]
             if kind == "deck":
                 # One passage, one or more screens, sharing the time of its audio clip.
                 slide = script_slides[index]
                 heading = slide["heading"] or lesson.title
                 picture = art.get(int(slide.get("picture") or 0))
                 screens = _screens(slide)
+                heard = narration_parts(slide["for"], [share for _, _, share in screens])
                 for n, (what, content, share) in enumerate(screens):
-                    name = f"f{i}-{n}.png"
-                    shown_title = heading if n == 0 else f"{heading} (continued)"
-                    counter = f"{i} / {len(shown)}"
-                    if what == "table":
-                        _table_frame(work / name, eyebrow=lesson.title[:70], title=shown_title,
-                                     rows=content, footer=footer, counter=counter)
-                    else:
-                        _frame(work / name, eyebrow=lesson.title[:70], title=shown_title,
-                               body=content, footer=footer, counter=counter,
-                               picture=picture if n == 0 else None)
-                    frames.append((name, secs * share))
+                    previous_layout, base, layers = draw_screen(
+                        what, content, slide, title=heading, brand=brand, eyebrow=eyebrow,
+                        footer=footer, counter=f"{i} / {len(shown)}" if len(shown) > 1 else "", secs=secs * share,
+                        narration=heard[n], picture=picture, first=n == 0, previous=previous_layout)
+                    show(f"a{i}-{n}", base, layers, secs * share)
                 if heading not in key_points:
                     key_points.append(heading)
                 chapters.append({"title": heading[:80], "start": round(start_at, 2)})
                 continue
-            elif kind == "picture":
+            if kind == "picture":
                 heading = "Illustration"
                 picture, caption = pictures[index]
-                _image_frame(work / f"f{i}.png", eyebrow=lesson.title[:70], picture=picture,
-                             caption=caption, footer=footer)
+                ctx = layouts.make_ctx("image", brand, eyebrow=eyebrow, footer=footer, secs=secs)
+                show(f"a{i}", *layouts.image(ctx, caption or lesson.title, [], picture), secs)
             else:
                 heading, points = _slide_points(slides[index])
                 key_points += points[:2]
-                _frame(work / f"f{i}.png", eyebrow=lesson.title[:70],
-                       title=heading or lesson.title, body=points, footer=footer)
+                previous_layout, base, layers = draw_screen(
+                    "points", points[:5], {}, title=heading or lesson.title, brand=brand,
+                    eyebrow=eyebrow, footer=footer, counter="", secs=secs, previous=previous_layout)
+                show(f"a{i}", base, layers, secs)
             chapters.append({"title": (heading or lesson.title)[:80], "start": round(start_at, 2)})
-            frames.append((f"f{i}.png", secs))
         covers: list[int] = []
         if script_slides:
             on_slides = {int(s["picture"]) for s in script_slides if s.get("picture")}
@@ -474,9 +397,18 @@ def assemble_lesson(db: Session, lesson: Lesson, course: Course, *, position: st
                     covers.append(b.id)
         if script_slides and len(key_points) > 6:        # spread across the whole lesson
             key_points = [key_points[round(n * (len(key_points) - 1) / 5)] for n in range(6)]
-        _frame(work / "end.png", eyebrow="In summary", title=lesson.title,
-               body=key_points[:6] or ["Well done. Continue to the next lesson."], footer=footer)
-        frames.append(("end.png", OUTRO_S))
+        closing = layouts.make_ctx("summary", brand, eyebrow="In summary", footer=footer, secs=OUTRO_S)
+        closing.narration = ""
+        if len(key_points) >= 2:
+            recap = layouts.concept(closing, lesson.title, key_points[:6])
+        else:
+            recap = layouts.section(closing, key_points[0] if key_points else lesson.title,
+                                    kicker="In summary")
+        # The recap is only on screen for a few seconds: everything is up early.
+        for n, layer in enumerate(recap[1]):
+            layer.at = min(layer.at, 0.15 + n * 0.12)
+            layer.settled, layer.until = None, None
+        show("a-end", *recap, OUTRO_S)
         chapters.append({"title": "Summary", "start": round(total - OUTRO_S, 2)})
         listing = "".join(f"file '{name}'\nduration {secs:.3f}\n" for name, secs in frames)
         (work / "frames.txt").write_text(listing + f"file '{frames[-1][0]}'\n", encoding="utf-8")
@@ -503,9 +435,9 @@ def assemble_lesson(db: Session, lesson: Lesson, course: Course, *, position: st
         out = work / "lesson.mp4"
         _run([FFMPEG, "-y", "-f", "concat", "-safe", "0", "-i", str(work / "frames.txt"), *audio,
               "-i", str(work / "captions.srt"),
-              "-map", "0:v", "-map", "1:a", "-map", "2:s",
-              "-vf", "fps=25,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
-              "-tune", "stillimage", "-crf", "28", "-c:a", "aac", "-b:a", "96k",
+              *_picture_graph(total, brand["accent"]), "-map", "1:a", "-map", "2:s",
+              "-c:v", "libx264", "-preset", "veryfast",
+              "-tune", "stillimage", "-crf", "23", "-c:a", "aac", "-b:a", "96k",
               "-c:s", "mov_text", "-metadata:s:s:0", "language=eng",
               "-t", f"{total:.3f}", "-movflags", "+faststart", str(out)], "encoding the video")
         return Assembled(mp4_path=out, vtt=vtt, duration=total, narrated=narrated, workdir=work,

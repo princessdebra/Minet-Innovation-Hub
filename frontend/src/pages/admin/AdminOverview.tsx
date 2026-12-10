@@ -47,7 +47,7 @@ export function AdminOverview() {
     { label: 'Failed sign-ins, last 24 hours', value: s.failed_logins_24h, note: s.failed_logins_24h ? 'Review in Activity' : 'None' },
     { label: 'Ideas submitted', value: s.ideas_submitted, note: `${s.drafts} drafts in progress` },
     { label: 'Experiments', value: s.experiments, note: 'Across all users' },
-    { label: 'Learning paths completed', value: s.paths_completed, note: 'Learn & connect' },
+    { label: 'Learning paths completed', value: s.paths_completed, note: 'Innovation Academy' },
     { label: 'Mentor requests', value: s.mentor_requests, note: 'Across all users' },
     { label: 'Courses published', value: s.courses_published, note: 'Innovation Academy' },
     { label: 'Course enrolments', value: s.enrolments, note: 'Across all courses' },

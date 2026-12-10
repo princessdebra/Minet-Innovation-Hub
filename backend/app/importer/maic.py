@@ -31,17 +31,20 @@ from typing import Any, Callable, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from .. import config
 from ..lms_models import (Assessment, AssessmentQuestion, ContentBlock, Course, CourseModule,
                           Lesson, MediaAsset)
 from ..lms_services import READ_WORDS_PER_MINUTE, SPOKEN_WORDS_PER_MINUTE, lesson_minutes
-from ..media import deck, narration
+from ..media import deck, narration, visuals
 from .html_blocks import ExtractedBlock
 from .media import MediaImporter, Source
 from .report import ImportReport
 from .sanitize import sanitize_html, strip_to_text
+from .shuffle import shuffle_options
 
 log = logging.getLogger("minet.importer.maic")
 
+MAX_WIDGET_BYTES = 600_000          # an interactive activity's own page, kept so it runs as generated
 MAX_SOURCE_BYTES = 200_000          # raw interactive/PBL source kept for review
 SKIP_TEXT_TYPES = {"header", "footer", "partNumber", "itemNumber"}
 MEDIA_KINDS = {"image": "image", "video": "video", "audio": "audio"}
@@ -336,6 +339,8 @@ def _questions(scene: dict, scene_title: str, report: ImportReport) -> list[Extr
                 "ungradable_question",
                 "The correct answer could not be matched to an option.", where)
             continue
+        if config.SHUFFLE_QUIZ_OPTIONS:
+            options, correct, explanation = shuffle_options(prompt, options, correct, explanation)
         out.append(ExtractedQuestion(prompt, kind, options, correct, marks, explanation,
                                      scene_title))
     return out
@@ -349,6 +354,12 @@ def _interactive_block(content: dict, title: str, report: ImportReport) -> Extra
     widget = _s(content.get("widgetType")) or "interactive"
     raw_html = _s(content.get("html"))
     text = strip_to_text(raw_html)[:2000] if raw_html else ""
+    if raw_html and len(raw_html.encode("utf-8")) <= MAX_WIDGET_BYTES:
+        # Kept exactly as generated. It runs in a locked-down frame (see lms_catalog.block_widget),
+        # never in the lesson page itself, so its scripts can touch nothing else.
+        return ExtractedBlock(
+            block_type="interactive", title=_s(content.get("title")) or title or f"Interactive activity ({widget})",
+            data={"widget": raw_html, "widget_type": widget, "text": text})
     report.unsupported_item("interactive_scene", f"{widget} activity", title)
     return ExtractedBlock(
         block_type="unsupported", title=f"Interactive activity ({widget})",
@@ -495,6 +506,8 @@ def preview_document(document: Any, review: Optional[dict] = None) -> dict:
                 pictures += 1
             elif block.block_type == "notes" and block.title == "Knowledge check":
                 continue                                   # shown as questions below
+            elif block.block_type == "interactive":
+                continue                                   # runs as its own activity under the video
             elif block.block_type == "unsupported":
                 parts.append({"kind": "other", "title": "Not carried over",
                               "text": "The AI produced something that cannot be turned into a lesson."})
@@ -506,11 +519,14 @@ def preview_document(document: Any, review: Optional[dict] = None) -> dict:
                               "text": text})
         drafted = ((review or {}).get("topics") or {}).get(str(number))
         if drafted is None:
-            drafted = [deck.basic_slide(p, scene.title) for p in scene_paragraphs(scene)]
+            drafted = [deck.basic_slide(p, scene.title)
+                       for p in deck.topic_passages(scene_paragraphs(scene), scene.blocks)]
         scenes.append({
             "number": number, "title": scene.title, "description": scene.description,
             "slides": [{"narration": s["for"], "heading": s["heading"], "points": s["points"],
-                        "table": s.get("table"), "picture": None} for s in drafted],
+                        "table": s.get("table"), "visual": s.get("visual"), "picture": None,
+                        "design": s.get("design")}
+                       for s in drafted],
             "pictures": pictures, "parts": parts,
             "reading_words": sum(len(p["text"].split()) for p in parts if p["kind"] == "slide"),
             "narration_words": sum(len(p["text"].split()) for p in parts
@@ -597,12 +613,15 @@ def apply_plan(extracted: ExtractedCourse, plan: dict) -> ExtractedCourse:
                                         f"{deck.MAX_POINTS} bullet points.")
                     spoken.append(narration_text)
                     picture = item.get("picture")
+                    look = visuals.clean_design(item.get("design"))
                     slides.append({"for": narration_text, "heading": heading, "points": points,
+                                   **({"design": look} if look else {}),
                                    "table": deck.clean_table(item.get("table")) or None,
+                                   "visual": visuals.clean(item.get("visual")),
                                    "picture": int(picture) if picture else None,
                                    "by": "admin", "source": ""})
             else:
-                spoken.extend(scene_paragraphs(scene))
+                spoken.extend(deck.topic_passages(scene_paragraphs(scene), scene.blocks))
         if len(spoken) > narration.MAX_PARAGRAPHS:
             raise PlanError(f"Lesson '{title}' has {len(spoken)} narration paragraphs; at most "
                             f"{narration.MAX_PARAGRAPHS} fit in one lesson. Split it into more lessons.")

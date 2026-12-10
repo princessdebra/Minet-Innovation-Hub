@@ -34,6 +34,7 @@ def _int(name: str, default: int) -> int:
 STORAGE_BACKEND = os.getenv("STORAGE_BACKEND", "local")  # local | s3 (s3 not yet implemented)
 STORAGE_ROOT = Path(os.getenv("STORAGE_ROOT") or (BACKEND_ROOT / "var" / "storage"))
 
+PRODUCTION = (os.getenv("ENV") or os.getenv("APP_ENV") or "").strip().lower() in ("production", "prod")
 MAX_UPLOAD_BYTES = _int("MAX_UPLOAD_BYTES", 200 * 1024 * 1024)        # 200 MiB per file
 MAX_ARCHIVE_BYTES = _int("MAX_ARCHIVE_BYTES", 500 * 1024 * 1024)      # 500 MiB per export
 MAX_EXTRACTED_BYTES = _int("MAX_EXTRACTED_BYTES", 1024 * 1024 * 1024)  # 1 GiB unpacked
@@ -96,9 +97,25 @@ WORKER_IDLE_SECONDS = _int("WORKER_IDLE_SECONDS", 5)
 # --- Certificates ----------------------------------------------------------
 
 CERTIFICATE_ORGANISATION = os.getenv("CERTIFICATE_ORGANISATION", "Minet")
-CERTIFICATE_SIGNATORY = os.getenv("CERTIFICATE_SIGNATORY", "Head of Innovation")
-CERTIFICATE_SIGNATORY_TITLE = os.getenv("CERTIFICATE_SIGNATORY_TITLE", "Minet Innovation Hub")
+CERTIFICATE_AUTHORITY = os.getenv("CERTIFICATE_AUTHORITY", "Minet Kenya Innovation Hub")
+CERTIFICATE_SIGNATURE_DIR = BACKEND_ROOT / "var" / "certificate"   # holds signature.png / .jpg
 PUBLIC_BASE_URL = (os.getenv("PUBLIC_BASE_URL") or "http://localhost:5173").rstrip("/")
+
+# --- Quizzes ----------------------------------------------------------------
+
+# Mix the order of answer options in AI-written questions when they are imported.
+SHUFFLE_QUIZ_OPTIONS = _flag("SHUFFLE_QUIZ_OPTIONS", True)
+
+# Lesson videos: parts of a slide arrive as they are spoken about. false = still slides.
+VIDEO_ANIMATION = _flag("VIDEO_ANIMATION", True)
+
+# AI courses: the review model cleans and fits the narration before the slides are written
+# (instructions in app/media/prompts/narration.md). false = keep the generator's words.
+AI_NARRATION_EDIT = _flag("AI_NARRATION_EDIT", True)
+
+# AI courses: each topic's narration is joined into passages of up to this many characters,
+# one slide each. 0 = one slide per narration paragraph. At most 5000 (the narrator's limit).
+SLIDE_PASSAGE_CHARS = max(0, min(5000, int(os.getenv("SLIDE_PASSAGE_CHARS", "3500") or 0)))
 
 # --- Content policy --------------------------------------------------------
 

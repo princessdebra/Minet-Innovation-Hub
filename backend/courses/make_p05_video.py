@@ -659,7 +659,7 @@ def render_video(narration, rate, events, cues, chapters, duration, out_dir: Pat
     with wave.open(str(raw), "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(rate), w.writeframes(pcm.tobytes())
     (work / "captions.srt").write_text(captions(cues, vtt=False), encoding="utf-8")
-    meta = [";FFMETADATA1", f"title={script.LESSON}", "artist=Minet Innovation Academy"]
+    meta = [";FFMETADATA1", f"title={script.LESSON}", "artist=Minet Academy"]
     ends = [c["start"] for c in chapters[1:]] + [duration]
     for c, end in zip([{"title": "Title", "start": 0.0}] + chapters, [chapters[0]["start"]] + ends):
         meta += ["[CHAPTER]", "TIMEBASE=1/1000", f"START={int(c['start'] * 1000)}", f"END={int(end * 1000)}", f"title={c['title']}"]

@@ -7,8 +7,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# ffmpeg builds the narrated lesson videos (slides + voice) in the worker
-RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg \
+# ffmpeg builds the narrated lesson videos (slides + voice) in the worker.
+# postgresql-client-16 (pg_dump, pg_restore) lets backup.py and restore.py run inside the container; it comes
+# from the PostgreSQL project because a client must not be older than the server (postgres:16).
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl gnupg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt $(. /etc/os-release && echo $VERSION_CODENAME)-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update && apt-get install -y --no-install-recommends postgresql-client-16 \
     && rm -rf /var/lib/apt/lists/*
 
 # Install dependencies first so this layer is cached until requirements.txt changes
@@ -19,7 +24,7 @@ COPY . .
 
 # Run as a normal user, and give it a writable storage folder for uploads and certificates
 RUN useradd --create-home --uid 1000 appuser \
-    && mkdir -p /data/storage \
+    && mkdir -p /data/storage /data/backups \
     && chown -R appuser:appuser /app /data
 USER appuser
 

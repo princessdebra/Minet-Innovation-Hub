@@ -69,7 +69,7 @@ export function Learn() {
 
   return (
     <>
-      <PageHeader title="Innovation Academy"
+      <PageHeader title="Minet Academy"
                   subtitle="Practical courses built around the challenges and initiatives you are working on." />
       {current && <ContinueHero item={current} />}
       <LevelCard />

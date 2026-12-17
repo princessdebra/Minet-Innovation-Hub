@@ -1,8 +1,7 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 sqlalchemy>=2.0
-pymysql>=1.1
-cryptography>=42        # needed by PyMySQL for MySQL 8/9 caching_sha2_password
+psycopg[binary]>=3.2
 python-dotenv>=1.0
 pydantic>=2.7
 httpx>=0.27             # used by the smoke test and the OpenMAIC client
@@ -19,3 +18,4 @@ python-docx>=1.1        # Word -> Markdown before sending to OpenMAIC (it reads 
 python-pptx>=1.0        # PowerPoint -> Markdown (slides, bullets, tables, speaker notes)
 pypdf>=5.0              # read PDF source text to check quiz answers
 numpy>=1.26             # Course 5 video tool (courses/make_p05_video.py) and its tests
+ldap3>=2.9

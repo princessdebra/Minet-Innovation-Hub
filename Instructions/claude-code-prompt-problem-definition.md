@@ -11,7 +11,7 @@ Before you paste it, put these in place:
 
 ## Context
 
-This is the Minet Innovation Hub (React + FastAPI + MySQL, run with Docker Compose). It has a learning module called the Innovation Academy. Courses are made of modules, lessons and content blocks, and a lesson can have a quiz.
+This is the Minet Innovation Hub (React + FastAPI + MySQL, run with Docker Compose). It has a learning module called the Minet Academy. Courses are made of modules, lessons and content blocks, and a lesson can have a quiz.
 
 A sample course already exists and works. Read these first and follow the same approach:
 - `backend/seed_sample_course.py` (loads a full course: reading, video, PDF, quiz)

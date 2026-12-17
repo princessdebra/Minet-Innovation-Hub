@@ -25,7 +25,7 @@ INK, RED, GREY, LINE = colors.HexColor("#0f172a"), colors.HexColor("#e21a22"), c
 W, H = A4
 M = 40
 
-TITLE = "INNOVATION ACADEMY"
+TITLE = "MINET ACADEMY"
 
 SCENES = {
     "five-whys-in-one-minute": [
@@ -74,7 +74,7 @@ def header(c, title, subtitle):
 def footer(c, page_note=""):
     c.setFillColor(GREY)
     c.setFont("Helvetica", 8)
-    c.drawString(M, 24, "Minet Innovation Academy  |  Problem Definition & Root Cause Analysis  |  Template for practice use")
+    c.drawString(M, 24, "Minet Academy  |  Problem Definition & Root Cause Analysis  |  Template for practice use")
     if page_note:
         c.drawRightString(W - M, 24, page_note)
 
@@ -95,7 +95,7 @@ def field(c, x, y, w, h, label, hint=""):
 def make_canvas_pdf(path):
     c = canvas.Canvas(str(path), pagesize=A4)
     c.setTitle("Problem statement canvas")
-    c.setAuthor("Minet Innovation Academy")
+    c.setAuthor("Minet Academy")
     header(c, "Problem statement canvas", "Describe the problem clearly before you think about a solution.")
     top, gap = H - 90, 10
     half = (W - 2 * M - gap) / 2
@@ -126,7 +126,7 @@ def make_canvas_pdf(path):
 def make_worksheet_pdf(path):
     c = canvas.Canvas(str(path), pagesize=A4)
     c.setTitle("5 Whys worksheet")
-    c.setAuthor("Minet Innovation Academy")
+    c.setAuthor("Minet Academy")
 
     # Page 1: Why table
     header(c, "5 Whys worksheet", "Page 1: the Why table. Each answer becomes the next question.")

@@ -8,7 +8,7 @@ const NAV = [
   { to: '/explore', label: 'Explore challenges', icon: Search, active: (p: string) => p.startsWith('/explore') },
   { to: '/workspace', label: 'My ideas & experiments', icon: Lightbulb,
     active: (p: string) => p.startsWith('/workspace') || p.startsWith('/ideas') },
-  { to: '/learn', label: 'Innovation Academy', icon: GraduationCap,
+  { to: '/learn', label: 'Academy - Connect & Learn', icon: GraduationCap,
     active: (p: string) => p === '/learn' || p.startsWith('/learn/') },
   { to: '/knowledge', label: 'Knowledge & impact', icon: BarChart3, active: (p: string) => p.startsWith('/knowledge') },
 ];

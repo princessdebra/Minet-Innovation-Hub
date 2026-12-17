@@ -1,4 +1,4 @@
-# Innovation Academy: first 12 courses
+# Minet Academy: first 12 courses
 
 | Priority | Course | School | Level | Duration | Status |
 |---|---|---|---|---|---|

@@ -4,7 +4,7 @@ An innovation hub with an AI-assisted learning platform. Administrators generate
 documents, review and edit what the AI wrote slide by slide, and Minet turns it into narrated lessons.
 Colleagues learn from the finished videos, take quizzes and earn certificates.
 
-React + FastAPI + MariaDB/MySQL. Content in the hub itself (challenges, ideas, library, impact numbers) is illustrative sample data. The learning
+React + FastAPI + PostgreSQL. Content in the hub itself (challenges, ideas, library, impact numbers) is illustrative sample data. The learning
 leaderboard counts real Academy course completions.
 
 > **Sign-in is built in.** People sign in with an email and password and get one of four roles (Employee, Innovation
@@ -14,10 +14,10 @@ leaderboard counts real Academy course completions.
 ## How the pieces fit
 
 ```
-Browser ──► Minet API (FastAPI, port 8000) ──► MariaDB / MySQL
+Browser ──► Minet API (FastAPI, port 8000) ──► PostgreSQL (databases: innovation_hub, openmaic)
               │  also serves the built website
               │
-   Worker ────┴──► OpenMAIC (port 3000, private)  ──► PostgreSQL     writes the course
+   Worker ────┴──► OpenMAIC (port 3000, private)  ──► PostgreSQL     writes the course (same server)
    (same code)  ├─► Voice (Kokoro, port 8880, private)               records the narration
                 └─► FFmpeg                                           builds the lesson videos
               files: backend/var/storage (uploads, pictures, audio, videos)
@@ -31,10 +31,10 @@ generated or recorded, and videos are never updated.
 |---|---|---|
 | Minet API and worker | `backend/` | yes |
 | Website | `frontend/` | yes |
-| MariaDB 10.4+ or MySQL 8+ | install separately | yes |
+| PostgreSQL 14+ (16 recommended) | install separately; one server holds Minet's database and OpenMAIC's | yes |
 | FFmpeg and FFprobe | install separately, on the PATH | for lesson videos |
 | Narration voice (Kokoro) | `voice/` | for narration |
-| OpenMAIC + PostgreSQL 16 | a separate project, not in this repository | for AI course generation |
+| OpenMAIC | a separate project, not in this repository; it uses the same PostgreSQL server | for AI course generation |
 
 Minet only talks to OpenMAIC over HTTP (`OPENMAIC_BASE_URL`) and to the voice over HTTP (`KOKORO_URL`). Keep both on
 127.0.0.1. Courses can also be built without them: lessons can be written by hand, and an OpenMAIC export archive can be imported.
@@ -42,7 +42,7 @@ Minet only talks to OpenMAIC over HTTP (`OPENMAIC_BASE_URL`) and to the voice ov
 ## Requirements
 
 - Python 3.11 or newer, Node 20 or newer
-- MariaDB or MySQL running, with an account that can create a database
+- PostgreSQL running, with a login role that owns a database for Minet (`CREATE ROLE minet LOGIN PASSWORD '...'; CREATE DATABASE innovation_hub OWNER minet;`)
 - FFmpeg (`ffmpeg` and `ffprobe` on the PATH, or set `FFMPEG_PATH` and `FFPROBE_PATH`)
 
 ## First run (development, Windows)
@@ -66,7 +66,7 @@ Minet only talks to OpenMAIC over HTTP (`OPENMAIC_BASE_URL`) and to the voice ov
 ## Running with Docker (what we use locally)
 
 ```
-copy .env.docker.example .env      (then set DB_PASSWORD, ADMIN_PASSWORD and DEMO_USER_PASSWORD)
+copy .env.docker.example .env      (then set DB_PASSWORD, OPENMAIC_DB_PASSWORD, ADMIN_PASSWORD and DEMO_USER_PASSWORD)
 docker compose up --build -d
 ```
 
@@ -76,12 +76,16 @@ Open http://localhost:8080. The backend image includes FFmpeg for the narrated v
 in the `voice/` folder (`kokoro-v1.0.onnx` and `voices-v1.0.bin`, see `voice/README.md`, step 2). Nothing else to set: the backend
 and worker reach it as `http://voice:8880/v1`. Check it with `docker compose logs voice`.
 
-**OpenMAIC runs outside Docker.** In your `.env` keep the address you would use on your own computer
-(`OPENMAIC_BASE_URL=http://127.0.0.1:3000`). Inside the containers the backend
-and worker change `127.0.0.1` and `localhost` to `host.docker.internal` for you (`RUNNING_IN_DOCKER` is set in
-`docker-compose.yml`). On Docker Desktop (Windows and Mac) this reaches services listening on 127.0.0.1. On Linux the
-services must listen on an address the Docker bridge can reach (for example `0.0.0.0` behind a firewall, or the
-`docker0` address), because a service bound only to 127.0.0.1 cannot be reached from a container there. After pulling new code run
+**OpenMAIC: bundled or outside.** It is a separate project, so it is off by default. To run it in Docker too, put its folder
+(with Minet's `.env.local` and `openmaic.yml`, see `deploy/OPENMAIC.md`) next to this one (or set `OPENMAIC_DIR`), set
+`OPENMAIC_URL_DOCKER=http://openmaic:3000` in `.env`, and start with `docker compose --profile openmaic up --build -d`.
+It then uses the same PostgreSQL server (database `openmaic`, created on the first start of an empty `db_data` volume;
+on an existing volume create it by hand: `CREATE ROLE openmaic LOGIN PASSWORD '...'; CREATE DATABASE openmaic OWNER openmaic;`).
+To keep it outside Docker instead, leave it running on your computer or another server and keep its address in `.env`
+(`OPENMAIC_BASE_URL=http://127.0.0.1:3000`); the backend and worker change `127.0.0.1` and `localhost` to
+`host.docker.internal` (`RUNNING_IN_DOCKER` is set in `docker-compose.yml`). On Docker Desktop this reaches services
+listening on 127.0.0.1. On Linux the service must listen on an address the Docker bridge can reach, because one bound
+only to 127.0.0.1 cannot be reached from a container. After pulling new code run
 `docker compose up --build -d` again; the backend applies pending migrations on start. To run the tests, create the
 test database once and then run pytest in the container:
 
@@ -131,6 +135,22 @@ notified of a promotion. Course completions are shown as evidence, but nobody is
   `nosniff`, `frame deny` and `no-store` headers. Set `COOKIE_SECURE=true` once the site is served over HTTPS.
 - Every sign-in, failure, lockout, password change, role change, level change and approval is written to the activity log,
   which never records passwords. A test fails if a new route is left open to signed-out visitors.
+
+## Idea review pipeline
+
+Submitted ideas go through a review path that Innovation admins and above work from Admin > Ideas. The stages are defined
+in `IDEA_PIPELINE` (`backend/app/constants.py`): **Submitted, Validate, Incubate, Build, Pilot, Launch, Scale**.
+
+- **Move forward.** A reviewer moves an idea one stage at a time, with an optional note. The owner gets an in-app
+  notification. After the last stage the reviewer marks the idea Completed.
+- **Send back to owner.** If an idea does not pass a stage, the reviewer sends it back with a note of at least 10
+  characters. It stays at that stage with the status *Needs clarification*; the owner gets an in-app notification and an
+  email, sees the feedback on the idea and in Submit idea, edits it and resubmits. It then returns to the same stage as *In review*.
+- **Archive.** An owner can archive a returned idea, or a reviewer can. Ideas left unanswered for `IDEA_RETURN_ARCHIVE_DAYS`
+  days (default 30, 0 turns it off) are archived automatically by the engagement job. A reviewer can restore an archived
+  idea, which sends it back to the owner again.
+- **History.** Every step is kept in `idea_stage_events` and shown as an activity timeline.
+- Reviewing needs the `idea:review` permission; employees get a 403. Migration: `c3d4e5f6a7b8_idea_pipeline`.
 
 ## Pasted text and links as course material
 
@@ -195,6 +215,7 @@ and never share it: it holds passwords and API keys. The main groups:
 | AI generation | `OPENMAIC_*`, `XENOVA_ENABLED`, `GEMINI_ENABLED` |
 | Videos and voice | `FFMPEG_PATH`, `FFPROBE_PATH`, `KOKORO_URL`, `KOKORO_VOICE`, `AUTO_ASSEMBLE_VIDEOS`, `AUTO_REBUILD_VIDEOS`, `AI_OUTPUT_REVIEW` |
 | Review model and pictures | `REVIEW_AI_*`, `GEMINI_IMAGE_*` (paid image generation is off until enabled) |
+| Idea review | `IDEA_RETURN_ARCHIVE_DAYS` (days before an unanswered returned idea is archived; 0 = never) |
 | Email | `EMAIL_PROVIDER`, `SMTP_*`, `EMAIL_FROM`, `EMAIL_REDIRECT_TO` |
 
 ## Database and migrations
@@ -207,12 +228,12 @@ and never share it: it holds passwords and API keys. The main groups:
 
 ## Hosting
 
-1. Install the requirements above and start MariaDB.
+1. Install the requirements above and start PostgreSQL (one server for Minet and OpenMAIC).
 2. `backend`: create the environment, `pip install -r requirements.txt`, create `.env`, run `python init_db.py` once.
 3. Build the website: `cd frontend`, `npm ci`, `npm run build`. This creates `frontend/dist`.
 4. Set up the voice (`voice/README.md`) and OpenMAIC (`deploy/OPENMAIC.md`) if you use them.
 5. Start everything: `powershell -ExecutionPolicy Bypass -File deploy\start-stack.ps1 -OpenMaicDir <folder> -PostgresHome <folder>`.
-   It starts the database, PostgreSQL, voice, OpenMAIC, the API and the worker, skipping anything already running
+   It starts PostgreSQL, voice, OpenMAIC, the API and the worker, skipping anything already running
    (details at the top of the script). The API runs without `--reload` and also serves the built website, so no separate
    web server is needed for the pages.
 6. Put an HTTPS reverse proxy (IIS, nginx, Apache) in front of port 8000 and set `APP_BASE_URL` to the public address.
@@ -226,6 +247,24 @@ Before real use:
 - **Backups.** `python backup.py` (in `backend`) saves the database and every uploaded or generated file into one folder.
   Run it on a schedule and copy the folder off the machine. The git repository contains neither.
 - **Sample data.** `init_db.py` adds illustrative challenges, ideas and the demo accounts; remove or replace them for real use.
+
+### Moving from the old MySQL/MariaDB database
+
+Earlier versions kept Minet's data in MySQL/MariaDB. To copy it into PostgreSQL (the old database is only read):
+`python tools/mysql_to_postgres.py --yes` in `backend`, with `.env` pointing at the empty PostgreSQL database
+(`init_db.py` creates the tables; the script also does). Row counts and every foreign key can then be compared.
+The loader needs `pymysql` and, because courses and their files refer to each other, a PostgreSQL administrator
+URL in `MINET_PG_ADMIN_URL` so it can load with the checks deferred. Files in `backend/var/storage` are not affected.
+
+### Backups and restores in Docker
+
+Uploads, pictures, audio and videos live in the `storage` volume and the data in `db_data`, not in the images.
+Back both up with one command; the folder lands in the `backups` volume:
+`docker compose exec backend python backup.py --out /data/backups`
+(copy it out with `docker compose cp backend:/data/backups ./backups`). To restore, copy a backup folder into the
+container (`docker compose cp ./minet-<date> backend:/data/backups/`), stop the worker (`docker compose stop worker`) and run
+`docker compose exec backend python restore.py /data/backups/minet-<date> --yes`. It refuses if the database already holds
+courses unless you add `--replace-existing`. Then `docker compose start worker`.
 
 ### Moving existing courses to the server
 

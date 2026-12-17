@@ -49,7 +49,7 @@ const STATUS_COLOR: Record<string, string> = {
   'draft': 'slate', 'not started': 'slate', 'not_started': 'slate',
   'submitted': 'sky', 'in review': 'amber', 'testing': 'sky', 'in progress': 'sky', 'in_progress': 'sky',
   'needs clarification': 'orange', 'clarify': 'orange',
-  'learning captured': 'emerald', 'completed': 'emerald', 'validated': 'emerald', 'open': 'emerald',
+  'learning captured': 'emerald', 'returned': 'orange', 'archived': 'slate', 'completed': 'emerald', 'validated': 'emerald', 'open': 'emerald',
 };
 
 export function StatusPill({ status }: { status: string }) {

@@ -155,7 +155,7 @@ export function Home() {
               <ChevronRight size={16} />
             </Link>
             <Link to="/learn" className="linklist__item">
-              <div><strong>Innovation Academy</strong>
+              <div><strong>Minet Academy</strong>
                 <span>Build practical skills and find people to collaborate with • Courses and mentors</span></div>
               <ChevronRight size={16} />
             </Link>

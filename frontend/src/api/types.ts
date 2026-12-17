@@ -8,7 +8,7 @@ export interface Horizon { id: number; name: string; description: string; short_
 export interface InnovationType { id: number; name: string; short_description: string }
 export interface Stage { id: number; name: string; description: string }
 export interface Reference {
-  horizons: Horizon[]; innovation_types: InnovationType[]; stages: Stage[];
+  horizons: Horizon[]; innovation_types: InnovationType[]; stages: Stage[]; idea_stages: Stage[];
   sources: string[]; horizon_choices: string[]; mentor_areas: string[];
 }
 
@@ -34,6 +34,12 @@ export interface RecordDetail extends RecordCard {
 export interface IdeaDetail extends RecordDetail {
   problem: string | null; solution: string | null; expected_value: string | null; evidence: string | null;
   collaborators: string | null; type_ids: number[]; horizon_unsure: boolean;
+  feedback?: IdeaFeedback | null; history?: IdeaHistoryItem[];
+}
+export interface IdeaFeedback { note: string | null; stage: string | null; by: string | null; at: string | null }
+export interface IdeaHistoryItem {
+  id: number; action: 'submitted' | 'advanced' | 'returned' | 'resubmitted' | 'completed' | 'archived' | 'restored'; note: string | null;
+  from_stage: string | null; to_stage: string | null; by: string | null; at: string | null;
 }
 
 export interface HomeData {
@@ -82,7 +88,7 @@ export interface SearchResult { type: string; title: string; subtitle: string; p
 /* ---------- Admin console ---------- */
 export interface RoleInfo { value: Role; label: string; description: string }
 export interface AdminUserRow {
-  id: number; name: string; initials: string; email: string; role: Role; level?: Level; is_active: boolean;
+  id: number; name: string; initials: string; email: string; role: Role; level?: Level; ad_username?: string | null; is_active: boolean;
   must_change_password: boolean; locked: boolean; created_at: string | null; last_login_at: string | null;
   last_activity_at: string | null; ideas_submitted: number; paths_completed: number;
 }
@@ -121,7 +127,10 @@ export interface AdminIdeaRow {
   owner: { id: number; name: string }; horizon: string | null; types: string[]; challenge: string | null;
   created_at: string | null; submitted_at: string | null;
 }
-export interface AdminIdeaDetail extends IdeaDetail { owner_email: string; created_at: string | null; submitted_at: string | null }
+export interface AdminIdeaDetail extends IdeaDetail {
+  owner_email: string; created_at: string | null; submitted_at: string | null;
+  pipeline: string[]; history: IdeaHistoryItem[]; feedback: IdeaFeedback | null;
+}
 
 /* ---------- Levels, challenges and security (role features) ---------- */
 export interface LevelPerson {

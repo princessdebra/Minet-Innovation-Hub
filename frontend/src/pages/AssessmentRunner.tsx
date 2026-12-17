@@ -70,7 +70,7 @@ export function AssessmentRunner() {
   const history = useApi<AttemptView[]>(`/lms/assessments/${id}/attempts`);
   const [review, setReview] = useState<Reviewed | null>(null);
 
-  const back = { to: '/learn', label: 'Innovation Academy' };
+  const back = { to: '/learn', label: 'Minet Academy' };
   if (error) return <><PageHeader title="Assessment" back={back} /><ErrorMsg text={error} /></>;
   if (loading || !data) return <><PageHeader title="Assessment" back={back} /><Loading /></>;
 

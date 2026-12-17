@@ -6,7 +6,7 @@ Run it beside the API:
     .venv\\Scripts\\python -m app.jobs.worker        (Windows)
     .venv/bin/python -m app.jobs.worker             (macOS / Linux)
 
-Jobs are claimed from MySQL with `SELECT ... FOR UPDATE SKIP LOCKED`, so
+Jobs are claimed from the database with `SELECT ... FOR UPDATE SKIP LOCKED`, so
 several workers can run safely without Redis or a broker. The same task
 functions move to Celery or Dramatiq unchanged when the deployment justifies
 it -- see docs/openmaic-integration-design.md 3.6.
@@ -66,10 +66,8 @@ def claim_job(db: Session, only_job_ids: list[int] | None = None) -> GenerationJ
         try:
             job = db.scalar(query.with_for_update(skip_locked=True))
         except (OperationalError, ProgrammingError):
-            # MariaDB (the XAMPP default) and MySQL before 8.0 have no
-            # SKIP LOCKED. Fall back to a plain read, which is correct for the
-            # single-worker deployment this ships with. Run more than one
-            # worker only on MySQL 8+.
+            # A database without SKIP LOCKED: fall back to a plain read, which is correct
+            # for a single worker. PostgreSQL supports it, so several workers are safe.
             db.rollback()
             _skip_locked_supported = False
             log.warning("This database does not support SELECT ... SKIP LOCKED. "

@@ -16,3 +16,16 @@ LIBRARY_CATEGORIES = [
      "description": "What changed our thinking, including tests that did not work.",
      "meta": "Evidence and decisions", "cta": "Explore lessons"},
 ]
+
+# The path an idea follows once it is submitted. "Source" is the submission stage; the rest are the
+# gates the Innovation team moves it through. The older Assess / Test / Scale-Adapt-Stop stages stay
+# for experiments.
+IDEA_PIPELINE = ["Source", "Validate", "Incubate", "Build", "Pilot", "Launch", "Scale"]
+IDEA_STAGE_DESCRIPTIONS = {
+    "Validate": "Check the problem is real, the fit is strategic and the idea has a clear owner.",
+    "Incubate": "Shape the concept, test the assumptions and form a team.",
+    "Build": "Build the first working version of the solution.",
+    "Pilot": "Try it with a small, real group and measure what happens.",
+    "Launch": "Release it to its intended users.",
+    "Scale": "Grow what works across the business.",
+}

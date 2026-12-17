@@ -10,7 +10,9 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
+from .. import idea_review
 from ..activity import record
+from ..constants import IDEA_PIPELINE
 from ..db import get_db
 from ..lms_models import Certificate, Course, Enrollment
 from ..models import (ActivityLog, Experiment, Idea, LearningPath, MentorRequest, User, UserPathProgress)
@@ -43,7 +45,7 @@ def initials_for(name: str) -> str:
 
 def user_row(u: User, ideas: dict, done: dict, last_act: dict) -> dict:
     return {"id": u.id, "name": u.name, "initials": u.initials, "email": u.email, "role": u.role,
-            "level": u.level, "is_active": u.is_active, "must_change_password": u.must_change_password,
+            "level": u.level, "ad_username": u.ad_username, "is_active": u.is_active, "must_change_password": u.must_change_password,
             "locked": bool(u.locked_until and u.locked_until > datetime.now()),
             "created_at": iso(u.created_at), "last_login_at": iso(u.last_login_at),
             "last_activity_at": iso(last_act.get(u.id)),
@@ -216,6 +218,7 @@ class UserUpdate(BaseModel):
     name: Optional[str] = Field(None, max_length=120)
     role: Optional[str] = None
     is_active: Optional[bool] = None
+    ad_username: Optional[str] = Field(None, max_length=80)
 
 
 def _other_active_admins(db: Session, exclude_id: int) -> int:
@@ -245,6 +248,15 @@ def update_user(user_id: int, payload: UserUpdate, request: Request, db: Session
                f"Changed role of {u.name} ({u.email}) from {u.role} to {payload.role}", "user", u.id)
         u.role = payload.role
         revoke_sessions(db, u.id)   # the new role takes effect at the next sign-in
+    if payload.ad_username is not None:
+        new = payload.ad_username.strip().lower() or None
+        if new and not re.fullmatch(r"[a-z0-9._-]{2,80}", new):
+            raise HTTPException(422, {"errors": {"ad_username": "Use the username only, without @domain."}})
+        if new != u.ad_username:
+            if new and db.scalar(select(User.id).where(User.ad_username == new, User.id != u.id)):
+                raise HTTPException(422, {"errors": {"ad_username": "Another account already uses this username."}})
+            changes.append(f"Active Directory username {u.ad_username or 'none'} to {new or 'none'}")
+            u.ad_username = new
     if payload.is_active is not None and payload.is_active != u.is_active:
         if u.id == admin.id:
             raise HTTPException(409, "You cannot deactivate your own account.")
@@ -351,6 +363,8 @@ def all_ideas(status: Optional[str] = None, owner_id: Optional[int] = None, q: O
     stmt = select(Idea).where(Idea.is_duplicate.is_(False)).order_by(Idea.id.desc())
     if status:
         stmt = stmt.where(Idea.status == status)
+    else:
+        stmt = stmt.where(Idea.status != "Archived")     # archived ideas show only when asked for
     if owner_id:
         stmt = stmt.where(Idea.owner_id == owner_id)
     if q and q.strip():
@@ -362,7 +376,8 @@ def all_ideas(status: Optional[str] = None, owner_id: Optional[int] = None, q: O
         "owner": {"id": i.owner.id, "name": i.owner.name}, "horizon": idea_horizon(i),
         "types": type_names(i.types), "challenge": i.challenge.title if i.challenge else None,
         "created_at": iso(i.created_at), "submitted_at": iso(i.submitted_at)} for i in items],
-        "statuses": ["Draft", "Submitted", "In review", "Needs clarification"]}
+        "statuses": ["Draft", "Submitted", "In review", "Needs clarification", "Completed", "Archived"],
+        "stages": IDEA_PIPELINE}
 
 
 @router.get("/ideas/{idea_id}", dependencies=[needs_ideas])
@@ -370,5 +385,55 @@ def idea_view(idea_id: int, db: Session = Depends(get_db)):
     i = db.get(Idea, idea_id)
     if not i:
         raise HTTPException(404, "Idea not found")
+    return _idea_admin_view(db, i)
+
+
+def _idea_admin_view(db: Session, i: Idea) -> dict:
     return {**idea_detail(i), "owner_email": i.owner.email, "created_at": iso(i.created_at),
-            "submitted_at": iso(i.submitted_at)}
+            "submitted_at": iso(i.submitted_at), "pipeline": IDEA_PIPELINE,
+            "history": idea_review.history(db, i), "feedback": idea_review.latest_feedback(db, i)}
+
+
+class ReviewNote(BaseModel):
+    note: str = Field("", max_length=1000)
+
+
+def _review(db: Session, idea_id: int, request: Request, user, action: str, note: str, label: str) -> dict:
+    i = db.get(Idea, idea_id)
+    if not i or i.is_duplicate:
+        raise HTTPException(404, "Idea not found")
+    getattr(idea_review, action)(db, i, user, note)
+    record(db, request, user, f"idea.{label}", f'{label.capitalize()} idea "{i.title}" ({i.reference_id}) at {i.stage.name}',
+           "idea", i.id)
+    db.commit()
+    return _idea_admin_view(db, i)
+
+
+@router.post("/ideas/{idea_id}/advance")
+def advance_idea(idea_id: int, payload: ReviewNote, request: Request, db: Session = Depends(get_db),
+                 user=Depends(require_permission("idea:review"))):
+    return _review(db, idea_id, request, user, "advance", payload.note, "advanced")
+
+
+@router.post("/ideas/{idea_id}/return")
+def return_idea(idea_id: int, payload: ReviewNote, request: Request, db: Session = Depends(get_db),
+                user=Depends(require_permission("idea:review"))):
+    return _review(db, idea_id, request, user, "return_to_owner", payload.note, "returned")
+
+
+@router.post("/ideas/{idea_id}/archive")
+def archive_idea(idea_id: int, payload: ReviewNote, request: Request, db: Session = Depends(get_db),
+                 user=Depends(require_permission("idea:review"))):
+    return _review(db, idea_id, request, user, "archive", payload.note, "archived")
+
+
+@router.post("/ideas/{idea_id}/restore")
+def restore_idea(idea_id: int, payload: ReviewNote, request: Request, db: Session = Depends(get_db),
+                 user=Depends(require_permission("idea:review"))):
+    return _review(db, idea_id, request, user, "restore", payload.note, "restored")
+
+
+@router.post("/ideas/{idea_id}/complete")
+def complete_idea(idea_id: int, payload: ReviewNote, request: Request, db: Session = Depends(get_db),
+                  user=Depends(require_permission("idea:review"))):
+    return _review(db, idea_id, request, user, "complete", payload.note, "completed")

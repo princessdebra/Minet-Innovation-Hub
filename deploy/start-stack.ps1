@@ -10,13 +10,11 @@ To have it start with the machine, make a Task Scheduler task: trigger "At start
 "Run whether user is logged on or not".
 
 Leave out what you do not use:  -SkipVoice  -SkipOpenMaic  -SkipDatabase
-Parameters can also come from the environment: MINET_OPENMAIC_DIR, MINET_POSTGRES_HOME, MINET_MARIADB_BIN.
+Parameters can also come from the environment: MINET_OPENMAIC_DIR, MINET_POSTGRES_HOME.
 #>
 param(
   [string]$OpenMaicDir   = $env:MINET_OPENMAIC_DIR,     # the OpenMAIC checkout (see deploy\OPENMAIC.md)
   [string]$PostgresHome  = $env:MINET_POSTGRES_HOME,    # folder holding pgsql\ (the programs) and data\
-  [string]$MariaDbBin    = $(if ($env:MINET_MARIADB_BIN) { $env:MINET_MARIADB_BIN } else { 'C:\xampp\mysql\bin' }),
-  [string]$MariaDbIni    = '',                          # defaults to <MariaDbBin>\my.ini
   [switch]$SkipDatabase, [switch]$SkipVoice, [switch]$SkipOpenMaic
 )
 
@@ -40,22 +38,9 @@ function Step([string]$text) { Write-Host $text }
 
 if (-not (Test-Path $py)) { Write-Error "The backend environment is missing ($py). Follow the README first."; exit 1 }
 
-# 1. Database ---------------------------------------------------------------
-Step '1/6 MariaDB / MySQL'
+# 1. Database: the one PostgreSQL server, used by Minet and by OpenMAIC ----------
+Step '1/5 PostgreSQL (Minet and OpenMAIC)'
 if ($SkipDatabase) { Write-Host '  skipped' }
-elseif (Test-Port 3306) { Write-Host '  already running' }
-else {
-  $ini = if ($MariaDbIni) { $MariaDbIni } else { Join-Path $MariaDbBin 'my.ini' }
-  $exe = Join-Path $MariaDbBin 'mysqld.exe'
-  if (Test-Path $exe) {
-    Start-Process -FilePath $exe -ArgumentList "--defaults-file=$ini", '--standalone' -WindowStyle Hidden
-    [void](Wait-Port 3306 'MariaDB')
-  } else { Write-Warning "No database on port 3306 and no mysqld.exe in $MariaDbBin. Start your database, or pass -MariaDbBin." }
-}
-
-# 2. PostgreSQL for OpenMAIC --------------------------------------------------
-Step '2/6 PostgreSQL (used by OpenMAIC)'
-if ($SkipOpenMaic) { Write-Host '  skipped' }
 elseif (Test-Port 5432) { Write-Host '  already running' }
 elseif ($PostgresHome -and (Test-Path (Join-Path $PostgresHome 'pgsql\bin\postgres.exe'))) {
   Remove-Item (Join-Path $PostgresHome 'data\postmaster.pid') -ErrorAction SilentlyContinue   # left behind by a power cut
@@ -63,10 +48,10 @@ elseif ($PostgresHome -and (Test-Path (Join-Path $PostgresHome 'pgsql\bin\postgr
     -ArgumentList '-D', (Join-Path $PostgresHome 'data'), '-c', 'listen_addresses=127.0.0.1', '-p', '5432' `
     -WindowStyle Hidden -RedirectStandardError (Join-Path $logs 'postgres.err.log') -RedirectStandardOutput (Join-Path $logs 'postgres.out.log')
   [void](Wait-Port 5432 'PostgreSQL')
-} else { Write-Warning 'PostgreSQL is not running and -PostgresHome was not given, so OpenMAIC cannot start.' }
+} else { Write-Warning 'PostgreSQL is not running and -PostgresHome was not given. Start it, or pass -PostgresHome.' }
 
 # 3. Narration voice -----------------------------------------------------------
-Step '3/6 Narration voice'
+Step '2/5 Narration voice'
 if ($SkipVoice) { Write-Host '  skipped' }
 elseif (Test-Port 8880) { Write-Host '  already running' }
 elseif (Test-Path (Join-Path $voice '.venv\Scripts\python.exe')) {
@@ -77,7 +62,7 @@ elseif (Test-Path (Join-Path $voice '.venv\Scripts\python.exe')) {
 } else { Write-Warning 'The voice is not set up (see voice\README.md), so narration cannot be recorded.' }
 
 # 4. OpenMAIC ---------------------------------------------------------------------
-Step '4/6 OpenMAIC (AI course generator)'
+Step '3/5 OpenMAIC (AI course generator)'
 if ($SkipOpenMaic) { Write-Host '  skipped' }
 elseif (Test-Port 3000) { Write-Host '  already running' }
 elseif ($OpenMaicDir -and (Test-Path (Join-Path $OpenMaicDir 'package.json'))) {
@@ -87,7 +72,7 @@ elseif ($OpenMaicDir -and (Test-Path (Join-Path $OpenMaicDir 'package.json'))) {
 } else { Write-Warning 'OpenMAIC was not started: pass -OpenMaicDir (see deploy\OPENMAIC.md). Course generation will be unavailable.' }
 
 # 5. Minet API -----------------------------------------------------------------------
-Step '5/6 Minet API (also serves the website)'
+Step '4/5 Minet API (also serves the website)'
 if (Test-Port 8000) { Write-Host '  already running' }
 else {
   if (-not (Test-Path (Join-Path $repo 'frontend\dist\index.html'))) {
@@ -100,7 +85,7 @@ else {
 }
 
 # 6. Worker -----------------------------------------------------------------------------
-Step '6/6 Minet worker (course generation, narration, videos, reminders)'
+Step '5/5 Minet worker (course generation, narration, videos, reminders)'
 $running = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'app\.jobs\.worker' }
 if ($running) { Write-Host '  already running' }
 else {

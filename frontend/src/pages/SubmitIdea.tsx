@@ -42,6 +42,7 @@ export function SubmitIdea() {
   const [challengeTitle, setChallengeTitle] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<IdeaDetail['feedback']>(null);
   const [done, setDone] = useState<{ id: number; reference_id: string } | null>(null);
   const loadedDraft = useRef<number | null>(null);
   const prefilled = useRef('');
@@ -62,6 +63,7 @@ export function SubmitIdea() {
         collaborators: d.collaborators ?? '', challenge_id: d.challenge?.id ?? null,
       });
       setChallengeTitle(d.challenge?.title ?? null);
+      setFeedback(d.feedback ?? null);
     }).catch(() => setNotice('That draft could not be opened.'));
   }, [draftParam, navigate]);
 
@@ -151,6 +153,14 @@ export function SubmitIdea() {
     <>
       <PageHeader title="Submit an idea"
                   subtitle="A short guided submission. You can start with a rough thought; the Innovation team helps develop it." />
+
+      {feedback && (
+        <div className="ideanote" role="alert">
+          <strong>The Innovation team asked for changes{feedback.stage ? ` at the ${feedback.stage === 'Source' ? 'submission' : feedback.stage} stage` : ''}</strong>
+          <p>{feedback.note}</p>
+          <p className="small muted">Update the idea below and submit it again. It goes back to the same stage.</p>
+        </div>
+      )}
 
       <div className="detail-grid">
         <form className="card form" onSubmit={onSubmit} noValidate>

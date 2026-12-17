@@ -5,7 +5,7 @@
 scenes.json:
 {
   "scenes": [
-    {"kind": "title", "label": "INNOVATION ACADEMY", "heading": "Course title", "lines": ["Lesson 3"], "secs": 5},
+    {"kind": "title", "label": "MINET ACADEMY", "heading": "Course title", "lines": ["Lesson 3"], "secs": 5},
     {"kind": "body",  "label": "STEP 1", "heading": "Short heading", "lines": ["One idea per line."], "secs": 9}
   ]
 }

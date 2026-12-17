@@ -125,7 +125,7 @@ SLIDES = [
     {
         "key": "close", "tracker": "So what",
         "title": "Three questions to ask of any digital idea",
-        "source": "Minet Innovation Academy. Introduction to Digital Innovation.",
+        "source": "Minet Academy. Introduction to Digital Innovation.",
         "sentences": [
             "So, putting a PDF online is not digital transformation.",
             "It is a step.",

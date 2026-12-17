@@ -191,7 +191,7 @@ def build(db, owner, media_dir: Path, publish: bool, custom_video: bool | None =
                 "Ten slides with six diagrams that cover the main ideas. Use the arrow keys or the buttons to move.",
                 ["See how the main ideas fit together", "Look at M-Pesa through the ten types"])
     block(l2, "slide", "1. Introduction to Digital Innovation",
-          {"html": "<p>Digital | Explorer | about 30 minutes</p><p>Minet Innovation Academy</p>"})
+          {"html": "<p>Digital | Explorer | about 30 minutes</p><p>Minet Academy</p>"})
     block(l2, "slide", "2. What you will be able to do", {"html": """
 <ul>
 <li>Tell digitisation, digitalisation and digital transformation apart</li>
@@ -444,7 +444,7 @@ def build(db, owner, media_dir: Path, publish: bool, custom_video: bool | None =
 <li><strong>Audience and level:</strong> Colleagues across Minet. Explorer level.</li>
 <li><strong>Estimated time:</strong> About 30 minutes.</li>
 <li><strong>Pass criteria:</strong> Score at least 70% on the final quiz. You have three attempts.</li>
-<li><strong>Content owner:</strong> {owner.name}, Innovation Academy.</li>
+<li><strong>Content owner:</strong> {owner.name}, Minet Academy.</li>
 <li><strong>Next review date:</strong> {REVIEW_DATE}.</li>
 <li><strong>Recommended next course:</strong> {NEXT_COURSE}.</li>
 </ul>"""})

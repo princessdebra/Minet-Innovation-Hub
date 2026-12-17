@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Check } from 'lucide-react';
-import { useApi } from '../api/client';
+import { api, useApi } from '../api/client';
 import type { IdeaDetail, RecordCard, RecordDetail } from '../api/types';
 import { useApp } from '../state/AppContext';
 import { PageHeader } from '../components/PageHeader';
 import { Modal } from '../components/Modal';
+import { IdeaHistory, IdeaPathTrack, stageLabel } from '../components/IdeaPath';
 // import { StageGate } from '../components/StageGate';
 import { ErrorMsg, Loading, StatusPill, Tabs } from '../components/Bits';
 
@@ -32,7 +33,15 @@ function RecordTile({ r, selected, onOpen }: { r: RecordCard; selected: boolean;
   );
 }
 
-function RecordModal({ record, onClose }: { record: RecordCard; onClose: () => void }) {
+function RecordModal({ record, onClose, onChanged }: { record: RecordCard; onClose: () => void; onChanged: () => void }) {
+  const [archiving, setArchiving] = useState(false);
+  const [archiveError, setArchiveError] = useState<string | null>(null);
+  const archiveIt = async () => {
+    if (!window.confirm('Archive this idea? You will not be able to edit it, and the Innovation team can restore it if needed.')) return;
+    setArchiving(true); setArchiveError(null);
+    try { await api.post(`/ideas/${record.id}/archive`); onChanged(); onClose(); }
+    catch (e) { setArchiveError(e instanceof Error ? e.message : 'Could not archive the idea.'); setArchiving(false); }
+  };
   const { user, reference } = useApp();
   const detail = useApi<RecordDetail | IdeaDetail>(`/${record.kind === 'idea' ? 'ideas' : 'experiments'}/${record.id}`);
   const d = detail.data;
@@ -50,14 +59,26 @@ function RecordModal({ record, onClose }: { record: RecordCard; onClose: () => v
             <StatusPill status={d.status} />
           </div>
 
-          <ol className="stagetrack" aria-label={`Current stage: ${d.stage}`}>
-            {reference.stages.map((s, i) => (
-              <li key={s.id} className={i < stageIdx ? 'is-done' : i === stageIdx ? 'is-current' : ''}
-                  aria-current={i === stageIdx ? 'step' : undefined}>
-                <span>{i < stageIdx ? <Check size={11} strokeWidth={3} /> : i + 1}</span>{s.name}
-              </li>
-            ))}
-          </ol>
+          {record.kind === 'idea' ? (
+            <IdeaPathTrack stages={reference.idea_stages.map((s) => s.name)} current={d.stage}
+                           returned={d.status === 'Needs clarification'} done={d.status === 'Completed'} />
+          ) : (
+            <ol className="stagetrack" aria-label={`Current stage: ${d.stage}`}>
+              {reference.stages.map((s, i) => (
+                <li key={s.id} className={i < stageIdx ? 'is-done' : i === stageIdx ? 'is-current' : ''}
+                    aria-current={i === stageIdx ? 'step' : undefined}>
+                  <span>{i < stageIdx ? <Check size={11} strokeWidth={3} /> : i + 1}</span>{s.name}
+                </li>
+              ))}
+            </ol>
+          )}
+          {'feedback' in d && d.feedback && (
+            <div className="ideanote" role="alert">
+              <strong>The Innovation team sent this back{d.feedback.stage ? ` at ${stageLabel(d.feedback.stage)}` : ''}</strong>
+              <p>{d.feedback.note}</p>
+              <p className="small muted">Make the changes, then resubmit. It returns to the same stage for another look.</p>
+            </div>
+          )}
 
           <div className="rd__cols">
             <section>
@@ -94,8 +115,20 @@ function RecordModal({ record, onClose }: { record: RecordCard; onClose: () => v
             </p>
           </section>
 
+          {'history' in d && d.history && d.history.length > 1 && (
+            <section>
+              <h4>Progress</h4>
+              <IdeaHistory items={d.history} />
+            </section>
+          )}
+
           <div className="rd__actions">
             <button type="button" className="btn btn--outline" onClick={onClose}>Close</button>
+            {archiveError && <span className="state-msg state-msg--error">{archiveError}</span>}
+            {record.kind === 'idea' && d.status === 'Needs clarification' && (
+              <button type="button" className="btn btn--outline" disabled={archiving} onClick={() => void archiveIt()}>
+                Archive idea</button>
+            )}
             {d.can_edit && (
               <Link to={`/ideas/new?draft=${d.id}`} className="btn btn--primary">Edit and resubmit <ArrowRight size={14} /></Link>
             )}
@@ -145,7 +178,7 @@ export function Workspace() {
 
       {/* <StageGate /> */}
 
-      {opened && <RecordModal key={opened.key} record={opened} onClose={() => setParams({})} />}
+      {opened && <RecordModal key={opened.key} record={opened} onClose={() => setParams({})} onChanged={ws.reload} />}
     </>
   );
 }

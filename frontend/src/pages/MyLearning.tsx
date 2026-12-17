@@ -10,7 +10,7 @@ import { ErrorMsg, Loading } from '../components/Bits';
 
 export function MyLearning() {
   const { data, error, loading } = useApi<MyLearningResponse>('/lms/me/learning');
-  const back = { to: '/learn', label: 'Innovation Academy' };
+  const back = { to: '/learn', label: 'Minet Academy' };
   const recs = useApi<Recommendations>('/engagement/me/recommendations');
   // In-progress courses are listed below already, so "continue" is not repeated.
   const recSections = (recs.data?.sections ?? []).filter((s) => s.key !== 'continue');
@@ -70,7 +70,7 @@ export function MyLearning() {
             <div className="card empty">
               <strong>You have not started a course yet.</strong>
               <p className="muted">
-                Browse the <Link to="/learn#courses">courses in the Innovation Academy</Link> to find one.
+                Browse the <Link to="/learn#courses">courses in the Minet Academy</Link> to find one.
               </p>
             </div>
           )}

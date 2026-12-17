@@ -30,10 +30,11 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
 
   return (
     <AuthShell title="Sign in to the Innovation Hub"
-               intro="Use the email and password shared with you by your administrator.">
+               intro="Sign in with your Minet network username and password, the ones you use to log in to your computer.">
       <form onSubmit={submit} className="auth__form">
-        <div className="field"><label htmlFor="email">Email</label>
-          <input id="email" type="email" autoComplete="username" value={email} autoFocus
+        <div className="field"><label htmlFor="email">Username</label>
+          <input id="email" type="text" autoComplete="username" value={email} autoFocus
+                 placeholder="Your network username" autoCapitalize="none" spellCheck={false}
                  onChange={(e) => setEmail(e.target.value)} required /></div>
         <div className="field"><label htmlFor="password">Password</label>
           <input id="password" type="password" autoComplete="current-password" value={password}
@@ -43,7 +44,7 @@ export function Login({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
           {busy ? 'Signing in...' : 'Sign in'}
         </button>
       </form>
-      <p className="small muted auth__foot">Accounts are created by an administrator. Contact them if you need access or have forgotten your password.</p>
+      <p className="small muted auth__foot">Use your username only, without the @ and everything after it. Forgotten your password? Reset it through IT, as for your Windows account.</p>
     </AuthShell>
   );
 }

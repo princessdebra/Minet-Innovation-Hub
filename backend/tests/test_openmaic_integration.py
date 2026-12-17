@@ -234,7 +234,7 @@ def test_worker_polls_a_running_job_again_on_schedule_not_after_the_stale_timeou
 
 def test_a_database_deadlock_during_import_resumes_the_import_not_a_new_generation(
         course, monkeypatch):
-    """Regression: a MariaDB deadlock (1213) while saving imported audio failed the whole
+    """Regression: a database deadlock while saving imported audio failed the whole
     job permanently. It must retry the import only -- never pay for a second generation."""
     from sqlalchemy.exc import OperationalError
 
@@ -244,8 +244,9 @@ def test_a_database_deadlock_during_import_resumes_the_import_not_a_new_generati
     def flaky(*args, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
-            raise OperationalError("INSERT INTO lms_assets ...", {},
-                                   Exception(1213, "Deadlock found when trying to get lock"))
+            deadlock = Exception("deadlock detected")
+            deadlock.sqlstate = "40P01"                      # PostgreSQL's deadlock_detected
+            raise OperationalError("INSERT INTO lms_assets ...", {}, deadlock)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(tasks, "import_document", flaky)

@@ -57,7 +57,7 @@ INNOVATION_ADMIN_PERMISSIONS = LEARNER_PERMISSIONS | {
     "assessment:manage", "course:publish", "course:archive",
     "certificate:issue", "certificate:revoke", "analytics:view", "engagement:manage",
     # Innovation Hub
-    "idea:view_all", "challenge:propose", "level:manage",
+    "idea:view_all", "idea:review", "challenge:propose", "level:manage",
 }
 IT_ADMIN_PERMISSIONS = LEARNER_PERMISSIONS | {
     "security:view", "security:export", "security:unlock", "security:reset_password",

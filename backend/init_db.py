@@ -1,4 +1,4 @@
-"""Create the MySQL database, tables and dummy data.
+"""Create the PostgreSQL database, tables and dummy data.
 
     python init_db.py            create database and tables, seed only if empty
     python init_db.py --reset    drop all tables, recreate and reseed
@@ -70,7 +70,7 @@ def widen_role_column() -> bool:
     length = getattr(cols["role"]["type"], "length", None) if "role" in cols else None
     if length is not None and length < 40:
         with engine.begin() as conn:
-            conn.execute(text("ALTER TABLE users MODIFY role VARCHAR(40) NOT NULL"))
+            conn.execute(text("ALTER TABLE users ALTER COLUMN role TYPE VARCHAR(40)"))
         return True
     return False
 
@@ -109,8 +109,8 @@ def main(reset: bool) -> None:
         raise SystemExit(f"Unsafe database name {name!r}: use letters, digits and underscores.")
     server = create_engine(server_url(), isolation_level="AUTOCOMMIT")
     with server.connect() as conn:
-        conn.execute(text(f"CREATE DATABASE IF NOT EXISTS `{name}` "
-                          "CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"))
+        if not conn.execute(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}).scalar():
+            conn.execute(text(f"CREATE DATABASE \"{name}\" ENCODING 'UTF8' TEMPLATE template0"))
     if reset:
         Base.metadata.drop_all(engine)
         print("Dropped existing tables.")

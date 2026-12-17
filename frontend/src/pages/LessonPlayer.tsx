@@ -37,7 +37,7 @@ export function LessonPlayer() {
 
   useEffect(() => { setUnmet([]); setEarned(null); setActionError(null); setPage('lesson'); }, [id]);
 
-  const back = { to: '/learn', label: 'Innovation Academy' };
+  const back = { to: '/learn', label: 'Minet Academy' };
   if (error) return <><PageHeader title="Lesson" back={back} /><ErrorMsg text={error} /></>;
   if (loading || !data) return <><PageHeader title="Lesson" back={back} /><Loading /></>;
 

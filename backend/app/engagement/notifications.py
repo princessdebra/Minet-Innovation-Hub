@@ -34,7 +34,10 @@ from .rules import RULES, render
 
 log = logging.getLogger("minet.engagement.notifications")
 
-ALWAYS_SHOWN = {"innovation.idea_thanks", "milestone.course_completed", "milestone.streak"}
+# Messages about the employee's own idea are part of the process, not nudges: always shown,
+# and not switched off by the optional-category settings.
+IDEA_REVIEW_RULES = {"innovation.idea_returned", "innovation.idea_advanced", "innovation.idea_archived"}
+ALWAYS_SHOWN = {"innovation.idea_thanks", "milestone.course_completed", "milestone.streak"} | IDEA_REVIEW_RULES
 
 
 def rule_config(cfg: dict, key: str) -> dict:
@@ -66,7 +69,9 @@ def create(db: Session, *, user: User, prefs: UserPreferences, cfg: dict, rule_k
     now = now or datetime.now()
     rule = RULES[rule_key]
     override = rule_config(cfg, rule_key)
-    if override.get("enabled") is False or not category_allowed(prefs, cfg, rule.category):
+    if override.get("enabled") is False:
+        return None
+    if rule_key not in IDEA_REVIEW_RULES and not category_allowed(prefs, cfg, rule.category):
         return None
     template = db.get(MessageTemplate, rule_key)
     if template and not template.enabled:

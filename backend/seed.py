@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.constants import IDEA_PIPELINE, IDEA_STAGE_DESCRIPTIONS
 from app.models import (ActivityLog, Challenge, CommunityMember, Experiment, Horizon, Idea, ImpactMetric,
                         InnovationType, LearningModule, LearningPath, LibraryItem,
                         PortfolioStat, Stage, User, UserPathProgress)
@@ -33,6 +34,7 @@ STAGES = [
     ("Assess", "Evaluate strategic fit, customer value, feasibility, risk and potential impact."),
     ("Test", "Run proportionate experiments to validate assumptions."),
     ("Scale / Adapt / Stop", "Fund what works, adapt what shows promise and stop what does not."),
+    *[(n, IDEA_STAGE_DESCRIPTIONS[n]) for n in IDEA_PIPELINE[1:]],
 ]
 
 USERS = [

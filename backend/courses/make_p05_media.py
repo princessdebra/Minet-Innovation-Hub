@@ -73,8 +73,8 @@ def canvas_image(title, subtitle):
 def footer(d, note, brand=True, y=None):
     text(d, (48, H - 44 if y is None else y), note, "Regular", 20, GREY)
     if brand:
-        text(d, (W - 48 - d.textlength("Minet Innovation Academy", font=fnt("Regular", 20)), H - 44),
-             "Minet Innovation Academy", "Regular", 20, GREY)
+        text(d, (W - 48 - d.textlength("Minet Academy", font=fnt("Regular", 20)), H - 44),
+             "Minet Academy", "Regular", 20, GREY)
 
 
 # ------------------------------------------------------------------ diagram 1: the three steps
@@ -447,7 +447,7 @@ def make_worksheet(path):
         "What would you try with a few clients or colleagues, over a few weeks?")
     c.setFillColor(RGREY)
     c.setFont("Helvetica", 8)
-    c.drawString(M, 24, "Minet Innovation Academy  |  Introduction to Digital Innovation  |  Template for practice use")
+    c.drawString(M, 24, "Minet Academy  |  Introduction to Digital Innovation  |  Template for practice use")
     c.drawRightString(PW - M, 24, "Types from Keeley, Pikkel, Quinn and Walters (2013)")
     c.showPage()
     c.save()

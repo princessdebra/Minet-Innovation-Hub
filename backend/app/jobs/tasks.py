@@ -46,12 +46,11 @@ MANUAL_EXPORT_MESSAGE = (
 
 
 def _transient_db_error(exc: Exception) -> bool:
-    """Deadlocks and lock timeouts: MySQL/MariaDB say 'try restarting transaction'."""
+    """Deadlocks, serialisation failures and lock timeouts: the database says 'try the transaction again'."""
     from sqlalchemy.exc import OperationalError
     if not isinstance(exc, OperationalError):
         return False
-    code = getattr(getattr(exc, "orig", None), "args", [None])[0]
-    return code in (1205, 1213)
+    return getattr(getattr(exc, "orig", None), "sqlstate", None) in ("40P01", "40001", "55P03")
 
 
 def _retry_import(db: Session, job: GenerationJob, exc: Exception) -> bool:

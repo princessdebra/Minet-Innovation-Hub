@@ -50,7 +50,7 @@ def evaluate_user(db: Session, user: User, cfg: dict, now: datetime) -> list[Not
         if e.status == "completed" and e.completed_at and e.completed_at >= now - timedelta(days=14):
             picks = recommendations.top_picks(db, user.id, prefs, cfg, limit=1)
             hint = (f"A good next step: {picks[0]['title']}." if picks
-                    else "Explore the Innovation Academy for your next course.")
+                    else "Explore the Minet Academy for your next course.")
             hint = phrase(db, cfg, purpose="congratulate on a completed course and suggest the next",
                           facts={"completed": published[e.course_id].title,
                                  "next": picks[0]["title"] if picks else None}, fallback=hint)
@@ -220,6 +220,14 @@ def run(db: Session, now: datetime | None = None) -> dict:
         except Exception:
             db.rollback()
             log.exception("Engagement evaluation failed for user %s; continuing.", user.id)
+    try:
+        from .. import idea_review
+        archived = idea_review.archive_stale(db, now)
+        if archived:
+            log.info("Archived %s idea(s) that waited too long with their owner.", archived)
+    except Exception:
+        db.rollback()
+        log.exception("Archiving stale ideas failed; continuing.")
     sent = notifications.send_due(db, cfg, still_relevant, now)
     log.info("Engagement tick: %s notifications created, emails %s", created, sent)
     return {"notifications_created": created, "emails": sent}

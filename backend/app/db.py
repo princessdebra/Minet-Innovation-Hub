@@ -1,4 +1,4 @@
-"""Database connection. Settings come from backend/.env (see .env.example)."""
+"""Database connection (PostgreSQL). Settings come from backend/.env (see .env.example)."""
 import os
 from urllib.parse import quote_plus
 
@@ -12,23 +12,24 @@ load_dotenv()
 def _cfg() -> dict:
     return {
         "host": os.getenv("DB_HOST", "127.0.0.1"),
-        "port": os.getenv("DB_PORT", "3306"),
-        "user": os.getenv("DB_USER", "root"),
+        "port": os.getenv("DB_PORT", "5432"),
+        "user": os.getenv("DB_USER", "minet"),
         "password": os.getenv("DB_PASSWORD", ""),
         "name": os.getenv("DB_NAME", "innovation_hub"),
     }
 
 
 def server_url() -> str:
+    """The server itself (its maintenance database), for creating the application database."""
     c = _cfg()
-    return f"mysql+pymysql://{c['user']}:{quote_plus(c['password'])}@{c['host']}:{c['port']}/?charset=utf8mb4"
+    return f"postgresql+psycopg://{c['user']}:{quote_plus(c['password'])}@{c['host']}:{c['port']}/postgres"
 
 
 def database_url() -> str:
     c = _cfg()
     return (
-        f"mysql+pymysql://{c['user']}:{quote_plus(c['password'])}"
-        f"@{c['host']}:{c['port']}/{c['name']}?charset=utf8mb4"
+        f"postgresql+psycopg://{c['user']}:{quote_plus(c['password'])}"
+        f"@{c['host']}:{c['port']}/{c['name']}"
     )
 
 

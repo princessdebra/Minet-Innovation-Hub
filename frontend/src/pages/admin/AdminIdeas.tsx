@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, useApi } from '../../api/client';
 import type { AdminIdeaDetail, AdminIdeaRow, AdminUserRow } from '../../api/types';
-import { ErrorMsg, Loading } from '../../components/Bits';
-import { Modal } from '../../components/Modal';
+import { ErrorMsg, Loading, StatusPill } from '../../components/Bits';
+import { stageLabel } from '../../components/IdeaPath';
+import { IdeaReviewModal } from '../../components/IdeaReviewModal';
 import { fmtDate } from '../../lib/format';
 import { AdminShell } from './AdminShell';
 
@@ -14,6 +15,10 @@ export function AdminIdeas() {
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<AdminIdeaDetail | null>(null);
+  const [note, setNote] = useState('');
+  const [acting, setActing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
   useEffect(() => { const t = setTimeout(() => setQ(search), 250); return () => clearTimeout(t); }, [search]);
 
   const users = useApi<{ items: AdminUserRow[] }>('/admin/users');
@@ -21,14 +26,24 @@ export function AdminIdeas() {
   if (status) qs.set('status', status);
   if (owner) qs.set('owner_id', owner);
   if (q.trim()) qs.set('q', q.trim());
-  const { data, error, loading } = useApi<{ items: AdminIdeaRow[]; statuses: string[] }>(`/admin/ideas?${qs.toString()}`);
+  const { data, error, loading } = useApi<{ items: AdminIdeaRow[]; statuses: string[] }>(`/admin/ideas?${qs.toString()}&r=${reload}`);
 
-  const show = (id: number) => api.get<AdminIdeaDetail>(`/admin/ideas/${id}`).then(setOpen);
+  const show = (id: number) => api.get<AdminIdeaDetail>(`/admin/ideas/${id}`).then((d) => { setNote(''); setActionError(null); setOpen(d); });
+  const act = async (action: 'advance' | 'return' | 'complete' | 'archive' | 'restore') => {
+    if (!open) return;
+    setActing(true); setActionError(null);
+    try {
+      const d = await api.post<AdminIdeaDetail>(`/admin/ideas/${open.id}/${action}`, { note });
+      setOpen(d); setNote(''); setReload((n) => n + 1);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : 'That did not work. Try again.');
+    } finally { setActing(false); }
+  };
   const openParam = params.get('open');
   useEffect(() => { if (openParam) void show(Number(openParam)); }, [openParam]);
 
   return (
-    <AdminShell subtitle="Every idea from every user. Read only.">
+    <AdminShell subtitle="Every idea from every user. Move each one through the stages, or send it back to its owner.">
       <div className="toolbar">
         <input className="toolbar__search" placeholder="Search by title or reference" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search ideas" />
         <select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status">
@@ -52,8 +67,8 @@ export function AdminIdeas() {
                     <td className="nowrap small">{i.reference_id ?? 'Draft'}</td>
                     <td><strong>{i.title}</strong>{i.challenge && <><br /><span className="small muted">Challenge: {i.challenge}</span></>}</td>
                     <td className="nowrap">{i.owner.name}</td>
-                    <td><span className="pill">{i.status}</span></td>
-                    <td>{i.stage}</td><td>{i.horizon ?? 'Not set'}</td><td className="nowrap">{fmtDate(i.created_at)}</td>
+                    <td><StatusPill status={i.status} /></td>
+                    <td>{stageLabel(i.stage)}</td><td>{i.horizon ?? 'Not set'}</td><td className="nowrap">{fmtDate(i.created_at)}</td>
                   </tr>
                 ))}
                 {data.items.length === 0 && <tr><td colSpan={7} className="muted">No ideas match these filters.</td></tr>}
@@ -63,19 +78,8 @@ export function AdminIdeas() {
         </section>
       )}
       {open && (
-        <Modal title={open.title} onClose={() => setOpen(null)}>
-          <p className="small muted">{open.reference_id ?? 'Draft'} · {open.owner} ({open.owner_email}) · {open.status} · {open.stage}</p>
-          <dl className="ideafacts">
-            <div><dt>Problem or opportunity</dt><dd>{open.problem || 'Not provided'}</dd></div>
-            <div><dt>Proposed solution</dt><dd>{open.solution || 'Not provided'}</dd></div>
-            <div><dt>Expected value</dt><dd>{open.expected_value || 'Not provided'}</dd></div>
-            <div><dt>Supporting evidence</dt><dd>{open.evidence || 'Not provided'}</dd></div>
-            <div><dt>Horizon and types</dt><dd>{open.horizon ?? 'Not set'} · {open.types.join(' / ') || 'No types'}</dd></div>
-            <div><dt>Collaborators</dt><dd>{open.collaborators || 'None'}</dd></div>
-            {open.challenge && <div><dt>Linked challenge</dt><dd>{open.challenge.title}</dd></div>}
-          </dl>
-          <div className="modal__actions"><button className="btn btn--primary" onClick={() => setOpen(null)}>Close</button></div>
-        </Modal>
+        <IdeaReviewModal idea={open} note={note} setNote={setNote} acting={acting} error={actionError}
+                         onAct={(a) => void act(a)} onClose={() => setOpen(null)} />
       )}
     </AdminShell>
   );

@@ -229,7 +229,7 @@ def build(db, owner, media_dir: Path, publish: bool) -> Course:
 <li><strong>Audience and level:</strong> Customer-facing and operational teams. Associate level.</li>
 <li><strong>Estimated time:</strong> About 30 minutes.</li>
 <li><strong>Pass criteria:</strong> Score at least 70% on the final check. You have three attempts.</li>
-<li><strong>Content owner:</strong> {owner.name}, Innovation Academy.</li>
+<li><strong>Content owner:</strong> {owner.name}, Minet Academy.</li>
 <li><strong>Next review date:</strong> {REVIEW_DATE}.</li>
 <li><strong>Recommended next course:</strong> {NEXT_COURSE}.</li>
 </ul>"""})
@@ -240,7 +240,7 @@ def build(db, owner, media_dir: Path, publish: bool) -> Course:
 <li>Mike Sondalini. <em>Understanding How to Use the 5-Whys for Root Cause Analysis</em>. Lifetime Reliability Solutions. Publication date not stated in the file.</li>
 <li>Olivier Serrat. <em>The Five Whys Technique</em>. Knowledge Solutions, no. 30. Asian Development Bank, Manila, February 2009.</li>
 </ol>
-<blockquote><p><strong>Copyright and use.</strong> These documents belong to their authors and publishers, who keep all rights. Minet does not own them and does not claim any right over them. They are provided here only as reference reading for Minet colleagues, with credit to the sources. Please do not copy them outside Minet, sell them or change them. The Asian Development Bank asks that its material is used only for personal and non-commercial purposes, with proper acknowledgement of ADB. Contact the Innovation Academy team if you have a question about use.</p></blockquote>
+<blockquote><p><strong>Copyright and use.</strong> These documents belong to their authors and publishers, who keep all rights. Minet does not own them and does not claim any right over them. They are provided here only as reference reading for Minet colleagues, with credit to the sources. Please do not copy them outside Minet, sell them or change them. The Asian Development Bank asks that its material is used only for personal and non-commercial purposes, with proper acknowledgement of ADB. Contact the Minet Academy team if you have a question about use.</p></blockquote>
 <p>The PDF files open in your browser. The presentation downloads to your computer. All Minet examples in this course are illustrative.</p>"""})
     for asset, title in (
             (src_pptx, "Source 1: The 5 Whys Model (presentation, one slide). Author not stated."),

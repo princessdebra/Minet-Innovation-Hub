@@ -26,6 +26,12 @@ export function AdminUserDetail() {
       reload();
     } catch (e) { setNotice((e as Error).message); }
   }
+  async function saveAdUsername() {
+    const v = window.prompt('Active Directory username (the one used to sign in, e.g. SmithJ). Leave empty to clear.', data?.user.ad_username ?? '');
+    if (v === null) return;
+    try { await api.put(`/admin/users/${id}`, { ad_username: v }); setNotice('Sign-in username saved.'); reload(); }
+    catch (e) { setNotice((e as Error).message); }
+  }
   const back = { to: '/admin/users', label: 'All users' };
 
   if (error) return <AdminShell title="User" back={back}><ErrorMsg text={error} /></AdminShell>;
@@ -52,6 +58,7 @@ export function AdminUserDetail() {
       <section className="card userhead">
         <dl className="facts">
           <div><dt>Role</dt><dd>{roleLabel(u.role)}</dd></div>
+          <div><dt>Sign-in username</dt><dd>{u.ad_username ?? 'not set'} <button className="btn btn--outline" style={{ marginLeft: 8, padding: "2px 10px", minHeight: 0 }} onClick={() => void saveAdUsername()}>Edit</button></dd></div>
           <div><dt>Status</dt><dd><StatusPills u={u} /></dd></div>
           <div><dt>Account created</dt><dd>{fmtDate(u.created_at)}</dd></div>
           <div><dt>Last sign-in</dt><dd>{fmtDateTime(u.last_login_at)}</dd></div>

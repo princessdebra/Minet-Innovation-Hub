@@ -31,7 +31,8 @@ const RULE_LABEL: Record<string, string> = {
   'milestone.course_completed': 'Course completed', 'recommendation.new_course': 'New course for you',
   'innovation.new_challenge': 'New challenge', 'innovation.deadline': 'Challenge closing soon',
   'innovation.viewed_no_idea': 'Viewed a challenge, no idea yet', 'innovation.idea_quiet': 'Invitation to share an idea',
-  'innovation.idea_thanks': 'Thank you for an idea',
+  'innovation.idea_thanks': 'Thank you for an idea', 'innovation.idea_returned': 'Idea returned for changes',
+  'innovation.idea_advanced': 'Idea moved to the next stage',
 };
 const label = (rule: string) => RULE_LABEL[rule.replace(/ \[[AB]\]$/, '')] ?? rule;
 

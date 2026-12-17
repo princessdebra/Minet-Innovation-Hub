@@ -1,0 +1,37 @@
+# OpenMAIC configuration for Minet in Docker. Copy to deploy/openmaic/openmaic.yml (it is mounted into the container)
+# and set the gateway address. It is not committed.
+# API keys are never written here: they are read from OpenMAIC's .env.local (see env.local.example).
+#
+# Minet chooses between the providers below per generation by setting the "llm" slot before a run.
+providers:
+  # The office AI gateway (any OpenAI-compatible endpoint works). This is the default provider.
+  xeai:
+    preset: openai-compatible
+    baseUrl: https://YOUR-GATEWAY-ADDRESS/v1
+    apiKey: ${XEAI_GATEWAY_API_KEY}
+    models: [deepseek-v4.1-flash, glm-5.3-flash, gpt-oss-20b]
+  # Google Gemini. Optional: remove this block (and leave GEMINI_ENABLED=false in Minet's .env) to not use it.
+  gemini:
+    preset: google
+    apiKey: ${GOOGLE_API_KEY}
+    models: [gemini-3.8-flash, gemini-3.7-flash, gemini-3.6-flash]
+  # The local narration voice (voice\ folder), the `voice` container. No key.
+  kokoro:
+    preset: lemonade-tts
+    baseUrl: http://voice:8880/v1
+
+slots:
+  llm:
+    model: xeai:deepseek-v4.1-flash
+    fallback: xeai:glm-5.3-flash
+  # Off: Minet records the narration itself, after the AI output is reviewed, and does not keep
+  # OpenMAIC's audio. Recording it twice made generation far slower and, on a slow machine, paused
+  # runs on OpenMAIC's 30 s limit per clip. With AI_OUTPUT_REVIEW=false set "tts: kokoro:kokoro-v1".
+  tts: null
+  image: null
+  video: null
+
+# Narration, image and video stay fixed. The llm slot is left open so Minet can choose a provider
+# per generation (it never switches while a run is in progress).
+lock: [tts, image, video]
+allowUserKeys: false

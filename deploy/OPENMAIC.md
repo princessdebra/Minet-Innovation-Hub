@@ -10,7 +10,7 @@ or imported from an OpenMAIC export archive.
 ## What it needs
 
 - Node 20 or newer and `pnpm` (`npm install -g pnpm`)
-- PostgreSQL 16 (a normal install is fine; Docker is not needed)
+- PostgreSQL 16 (a normal install is fine; Docker is not needed). Minet uses the same server for its own database, so there is one PostgreSQL to run and back up.
 - The narration voice (`voice/README.md`) is used by Minet. OpenMAIC's own narration slot is off (`tts: null` in
   `openmaic.yml`): Minet does not keep that audio. Switch it on only if you run with `AI_OUTPUT_REVIEW=false`.
 - An AI model endpoint and key (the office gateway, and/or a Google Gemini key)

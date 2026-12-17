@@ -81,7 +81,8 @@ def compute(db: Session, now: datetime | None = None) -> dict:
 
     # --- notifications: conversion = relevant real activity within the window -----
     notes = list(db.scalars(select(Notification).where(
-        Notification.created_at >= now - timedelta(days=90))))
+        Notification.created_at >= now - timedelta(days=90),
+        Notification.category != "idea_review")))
     per_rule: dict[str, dict] = defaultdict(lambda: defaultdict(int))
     for n in notes:
         kinds = ("idea_submitted",) if n.category == "innovation" else LEARNING_KINDS

@@ -1,4 +1,4 @@
-"""Shared helpers for loading Innovation Academy courses from Python files.
+"""Shared helpers for loading Minet Academy courses from Python files.
 
 A course file defines a title, a media folder and a build function, then calls `run_cli`:
 

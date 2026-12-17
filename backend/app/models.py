@@ -35,6 +35,8 @@ class User(Base):
     # One of app.security.ROLES: Employee, InnovationAdmin, ITAdmin, SuperAdmin.
     role: Mapped[str] = mapped_column(String(40), default="Employee")
     password_hash: Mapped[Optional[str]] = mapped_column(String(255))
+    # Active Directory username (lower case), e.g. smithj; signs the person in whatever their email is.
+    ad_username: Mapped[Optional[str]] = mapped_column(String(80), unique=True, index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False)
     failed_attempts: Mapped[int] = mapped_column(Integer, default=0)
@@ -177,6 +179,23 @@ class Idea(Base):
     challenge: Mapped[Optional[Challenge]] = relationship()
     types: Mapped[list[InnovationType]] = relationship(
         secondary=idea_types, order_by="InnovationType.sort_order")
+
+
+class IdeaStageEvent(Base):
+    """History of an idea's path: submitted, advanced, returned to its owner, resubmitted, completed."""
+    __tablename__ = "idea_stage_events"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    idea_id: Mapped[int] = mapped_column(ForeignKey("ideas.id", ondelete="CASCADE"), index=True)
+    action: Mapped[str] = mapped_column(String(20))   # submitted | advanced | returned | resubmitted | completed
+    from_stage_id: Mapped[Optional[int]] = mapped_column(ForeignKey("stages.id"))
+    to_stage_id: Mapped[Optional[int]] = mapped_column(ForeignKey("stages.id"))
+    note: Mapped[Optional[str]] = mapped_column(Text)
+    actor_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+    from_stage: Mapped[Optional[Stage]] = relationship(foreign_keys=[from_stage_id])
+    to_stage: Mapped[Optional[Stage]] = relationship(foreign_keys=[to_stage_id])
+    actor: Mapped[Optional[User]] = relationship(foreign_keys=[actor_id])
 
 
 class Experiment(Base):

@@ -85,6 +85,18 @@ RULES: dict[str, Rule] = {r.key: r for r in [
          "Noticed something we could improve?",
          "Share your idea with the Minet community. Small improvements count.",
          "Submit an idea", "Noticed something we could improve?"),
+    Rule("innovation.idea_returned", "idea_review", 95, True, False, True, 0,
+         "Your idea needs an update: {idea}",
+         "The Innovation team sent \"{idea}\" back at the {stage} stage. Their feedback: {note}",
+         "Update your idea", "Your idea needs an update"),
+    Rule("innovation.idea_advanced", "idea_review", 88, False, False, False, 0,
+         "Your idea moved forward: {idea}",
+         "\"{idea}\" has passed the {previous} stage and is now at {stage}. {note}",
+         "View your idea", "Your idea moved forward"),
+    Rule("innovation.idea_archived", "idea_review", 87, False, False, False, 0,
+         "Your idea was archived: {idea}",
+         "\"{idea}\" was archived. {note}",
+         "View your ideas", "Your idea was archived"),
     Rule("innovation.idea_thanks", "innovation", 90, False, False, False, 0,
          "Thank you for contributing!",
          "Your idea \"{idea}\" is now part of our innovation journey.",
@@ -92,7 +104,7 @@ RULES: dict[str, Rule] = {r.key: r for r in [
 ]}
 
 PLACEHOLDERS = ("course", "lesson", "streak", "remaining", "plural", "days", "days_left",
-                "challenge", "idea", "short_list", "next_hint", "reason")
+                "challenge", "idea", "short_list", "next_hint", "reason", "stage", "previous", "note")
 
 
 class _Safe(dict):
@@ -125,4 +137,6 @@ SAMPLE_CONTEXT: dict[str, tuple[dict, str]] = {
     "innovation.new_challenge": ({"challenge": "Faster claims updates for SME clients"}, "/explore"),
     "innovation.deadline": ({"challenge": "Faster claims updates for SME clients",
                              "days_left": 2, "plural": "s"}, "/explore"),
+    "innovation.idea_returned": ({"idea": "Simplify claims status updates", "stage": "Validate",
+                                  "note": "Add a cost estimate and name a sponsor."}, "/workspace"),
 }

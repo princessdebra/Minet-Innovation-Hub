@@ -1,4 +1,4 @@
-"""Add one sample course (with videos, reading, a PDF and a quiz) to the Innovation Academy.
+"""Add one sample course (with videos, reading, a PDF and a quiz) to the Minet Academy.
 
     python seed_sample_course.py              add the course (does nothing if it already exists)
     python seed_sample_course.py --replace    delete the sample course and add it again

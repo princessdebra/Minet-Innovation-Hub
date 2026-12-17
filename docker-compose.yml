@@ -5,22 +5,26 @@
 
 services:
   db:
-    image: mysql:8.4
+    image: postgres:16
     restart: unless-stopped
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     environment:
-      MYSQL_ROOT_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_USER: minet
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      POSTGRES_DB: ${DB_NAME:-innovation_hub}
+      OPENMAIC_DB_PASSWORD: ${OPENMAIC_DB_PASSWORD:?Set OPENMAIC_DB_PASSWORD in .env}
     volumes:
-      - db_data:/var/lib/mysql
+      - db_data:/var/lib/postgresql/data
+      # Creates OpenMAIC's database on the same server the first time the volume is empty.
+      - ./deploy/postgres/init-openmaic.sh:/docker-entrypoint-initdb.d/10-openmaic.sh:ro
     ports:
-      # Optional, for a MySQL client on your machine. 3307 avoids clashing with a local MySQL on 3306.
-      - "127.0.0.1:3307:3306"
+      # Optional, for a PostgreSQL client on your machine. 5433 avoids clashing with a local PostgreSQL on 5432.
+      - "127.0.0.1:5433:5432"
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      test: ["CMD-SHELL", "pg_isready -U minet -d ${DB_NAME:-innovation_hub}"]
       interval: 5s
       timeout: 5s
       retries: 20
-      start_period: 20s
+      start_period: 10s
 
   backend:
     build: ./backend
@@ -28,8 +32,8 @@ services:
     env_file: .env
     environment:
       DB_HOST: db
-      DB_PORT: "3306"
-      DB_USER: root
+      DB_PORT: "5432"
+      DB_USER: minet
       STORAGE_ROOT: /data/storage
       # Lets one .env work on the host and in containers: 127.0.0.1 addresses for OpenMAIC, the
       # voice and the AI endpoints are changed to host.docker.internal (see docker_reachable in config.py).
@@ -37,10 +41,13 @@ services:
       # The narration voice runs as the `voice` service below, so there is no host networking to get wrong.
       # To use a voice running on your own computer instead, set KOKORO_URL_DOCKER in .env.
       KOKORO_URL: ${KOKORO_URL_DOCKER:-http://voice:8880/v1}
+      # OpenMAIC runs as the `openmaic` service below. To use one running elsewhere, set OPENMAIC_URL_DOCKER in .env.
+      OPENMAIC_BASE_URL: ${OPENMAIC_URL_DOCKER:-http://openmaic:3000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - storage:/data/storage
+      - backups:/data/backups
     depends_on:
       db:
         condition: service_healthy
@@ -55,8 +62,8 @@ services:
     env_file: .env
     environment:
       DB_HOST: db
-      DB_PORT: "3306"
-      DB_USER: root
+      DB_PORT: "5432"
+      DB_USER: minet
       STORAGE_ROOT: /data/storage
       # Lets one .env work on the host and in containers: 127.0.0.1 addresses for OpenMAIC, the
       # voice and the AI endpoints are changed to host.docker.internal (see docker_reachable in config.py).
@@ -64,6 +71,7 @@ services:
       # The narration voice runs as the `voice` service below, so there is no host networking to get wrong.
       # To use a voice running on your own computer instead, set KOKORO_URL_DOCKER in .env.
       KOKORO_URL: ${KOKORO_URL_DOCKER:-http://voice:8880/v1}
+      OPENMAIC_BASE_URL: ${OPENMAIC_URL_DOCKER:-http://openmaic:3000}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
@@ -88,6 +96,37 @@ services:
       retries: 5
       start_period: 60s
 
+  # OpenMAIC, the AI course generator (github.com/THU-MAIC/OpenMAIC, pinned to the version Minet was built and
+  # tested with). It is built from that source by deploy/openmaic/Dockerfile, keeps its data in the same
+  # PostgreSQL server (database "openmaic", created on the first start of an empty db volume) and publishes no
+  # port: only the backend and worker reach it, as http://openmaic:3000.
+  # Needs deploy/openmaic/openmaic.yml (copy openmaic.docker.yml.example there and set the gateway address) and
+  # the keys in .env.
+  openmaic:
+    build:
+      context: ./deploy/openmaic
+      additional_contexts:
+        upstream: https://github.com/THU-MAIC/OpenMAIC.git#20dad2cb8ca832a4dbf09ce64428bac635804d9e
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://openmaic:${OPENMAIC_DB_PASSWORD:?Set OPENMAIC_DB_PASSWORD in .env}@db:5432/openmaic
+      OWNER_SINGLE_USER: "true"
+      OPENMAIC_CONFIG: openmaic.yml
+      XEAI_GATEWAY_API_KEY: ${XEAI_GATEWAY_API_KEY:-}
+      GOOGLE_API_KEY: ${GOOGLE_API_KEY:-}
+    volumes:
+      - ./deploy/openmaic/openmaic.yml:/app/openmaic.yml:ro
+      - openmaic_data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:3000/',r=>process.exit(r.statusCode<500?0:1)).on('error',()=>process.exit(1))"]
+      interval: 15s
+      timeout: 6s
+      retries: 10
+      start_period: 40s
+
   frontend:
     build: ./frontend
     restart: unless-stopped
@@ -100,3 +139,5 @@ services:
 volumes:
   db_data:
   storage:
+  backups:
+  openmaic_data:

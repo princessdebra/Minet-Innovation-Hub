@@ -25,7 +25,7 @@ ACTIVITY_KINDS = ("lesson_completed", "lesson_started", "assessment_submitted",
                   "assessment_passed", "course_completed", "idea_submitted",
                   "challenge_viewed")
 REC_EVENTS = ("impression", "click", "enrol", "start", "complete", "dismiss")
-NOTIFICATION_CATEGORIES = ("learning", "milestones", "recommendations", "innovation")
+NOTIFICATION_CATEGORIES = ("learning", "milestones", "recommendations", "innovation", "idea_review")
 DELIVERY_STATUSES = ("scheduled", "sent", "failed", "suppressed")
 
 

@@ -22,9 +22,9 @@ from app.db import database_name
 ROOT = Path(__file__).resolve().parent
 
 
-def mysql_tool(name: str) -> str:
-    """The path of a MySQL client program, or a clear error."""
-    folders = [os.getenv("MYSQL_BIN_DIR"), r"C:\xampp\mysql\bin"]
+def pg_tool(name: str) -> str:
+    """The path of a PostgreSQL client program, or a clear error."""
+    folders = [os.getenv("PG_BIN_DIR"), *sorted(Path(r"C:\Program Files\PostgreSQL").glob("*/bin"), reverse=True)]
     for folder in filter(None, folders):
         for suffix in (".exe", ""):
             candidate = Path(folder) / f"{name}{suffix}"
@@ -33,13 +33,13 @@ def mysql_tool(name: str) -> str:
     found = shutil.which(name)
     if found:
         return found
-    sys.exit(f"Cannot find {name}. Put the MySQL client programs on the PATH or set MYSQL_BIN_DIR.")
+    sys.exit(f"Cannot find {name}. Put the PostgreSQL client programs on the PATH or set PG_BIN_DIR.")
 
 
 def connection_args() -> tuple[list[str], dict]:
-    args = [f"--host={os.getenv('DB_HOST', '127.0.0.1')}", f"--port={os.getenv('DB_PORT', '3306')}",
-            f"--user={os.getenv('DB_USER', 'root')}"]
-    env = dict(os.environ, MYSQL_PWD=os.getenv("DB_PASSWORD", ""))     # not on the command line
+    args = [f"--host={os.getenv('DB_HOST', '127.0.0.1')}", f"--port={os.getenv('DB_PORT', '5432')}",
+            f"--username={os.getenv('DB_USER', 'minet')}", "--no-password"]
+    env = dict(os.environ, PGPASSWORD=os.getenv("DB_PASSWORD", ""))     # not on the command line
     return args, env
 
 
@@ -59,9 +59,8 @@ def main() -> None:
 
     print(f"Database '{name}' ...")
     args, env = connection_args()
-    dump = folder / "database.sql"
-    subprocess.run([mysql_tool("mysqldump"), *args, "--single-transaction", "--routines",
-                    "--default-character-set=utf8mb4", f"--result-file={dump}", name],
+    dump = folder / "database.dump"
+    subprocess.run([pg_tool("pg_dump"), *args, "--format=custom", "--no-owner", f"--file={dump}", name],
                    env=env, check=True)
     print(f"  {human(dump.stat().st_size)}")
 

@@ -7,6 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..activity import record
+from .. import idea_review
+from ..idea_review import history, latest_feedback, log_event
 from ..constants import HORIZON_CHOICES
 from ..db import get_db
 from ..models import Challenge, Experiment, Horizon, Idea, InnovationType, Stage
@@ -106,7 +108,8 @@ def workspace(db: Session = Depends(get_db), user=Depends(get_current_user)):
 
 @router.get("/ideas/{idea_id}")
 def get_idea(idea_id: int, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    return idea_detail(_owned(db, idea_id, user))
+    idea = _owned(db, idea_id, user)
+    return {**idea_detail(idea), "feedback": latest_feedback(db, idea), "history": history(db, idea)}
 
 
 @router.post("/ideas", status_code=201)
@@ -123,6 +126,7 @@ def create_idea(payload: IdeaIn, request: Request, db: Session = Depends(get_db)
     db.flush()
     if payload.submit:
         finalize(idea, None)
+        log_event(db, idea, "submitted", user, to_stage=idea.stage)
         record(db, request, user, "idea.submitted", f'Submitted idea "{idea.title}" ({idea.reference_id})', "idea", idea.id)
     else:
         record(db, request, user, "idea.draft_saved", f'Saved draft "{idea.title}"', "idea", idea.id)
@@ -143,12 +147,25 @@ def update_idea(idea_id: int, payload: IdeaIn, request: Request, db: Session = D
     apply(idea, payload, db)
     if payload.submit:
         finalize(idea, previous)
+        log_event(db, idea, "resubmitted" if previous == "Needs clarification" else "submitted", user,
+                  to_stage=idea.stage)
         action = "idea.resubmitted" if previous == "Needs clarification" else "idea.submitted"
         record(db, request, user, action, f'Submitted idea "{idea.title}" ({idea.reference_id})', "idea", idea.id)
     else:
         record(db, request, user, "idea.draft_saved", f'Saved draft "{idea.title}"', "idea", idea.id)
     db.commit()
     return {"id": idea.id, "status": idea.status, "reference_id": idea.reference_id}
+
+
+@router.post("/ideas/{idea_id}/archive")
+def archive_my_idea(idea_id: int, request: Request, db: Session = Depends(get_db),
+                    user=Depends(require_permission("idea:update"))):
+    """The owner sets aside an idea that was sent back to them."""
+    idea = _owned(db, idea_id, user)
+    idea_review.archive(db, idea, user, "Archived by its owner.", by_owner=True)
+    record(db, request, user, "idea.archived", f'Archived idea "{idea.title}" ({idea.reference_id})', "idea", idea.id)
+    db.commit()
+    return {"id": idea.id, "status": idea.status}
 
 
 @router.delete("/ideas/{idea_id}", status_code=204)

@@ -33,7 +33,7 @@ generated or recorded, and videos are never updated.
 | Website | `frontend/` | yes |
 | PostgreSQL 14+ (16 recommended) | install separately; one server holds Minet's database and OpenMAIC's | yes |
 | FFmpeg and FFprobe | install separately, on the PATH | for lesson videos |
-| Narration voice (Kokoro) | `voice/` | for narration |
+| Narration voice (Kokoro) | `backend/voice/` | for narration |
 | OpenMAIC | a separate project, not in this repository; it uses the same PostgreSQL server | for AI course generation |
 
 Minet only talks to OpenMAIC over HTTP (`OPENMAIC_BASE_URL`) and to the voice over HTTP (`KOKORO_URL`). Keep both on
@@ -61,23 +61,23 @@ Minet only talks to OpenMAIC over HTTP (`OPENMAIC_BASE_URL`) and to the voice ov
 3. **Website** (third terminal): `cd frontend`, `npm install`, `npm run dev`
 4. Open http://localhost:5173
 
-`start-backend.bat` and `start-frontend.bat` do steps 1 and 3.
+`backend\start-backend.bat` and `frontend\start-frontend.bat` do steps 1 and 3.
 
 ## Running with Docker (what we use locally)
 
 ```
-copy .env.docker.example .env      (then set DB_PASSWORD, OPENMAIC_DB_PASSWORD, ADMIN_PASSWORD and DEMO_USER_PASSWORD)
-docker compose up --build -d
+cd backend; copy .env.docker.example .env.docker      (then set DB_PASSWORD, OPENMAIC_DB_PASSWORD, ADMIN_PASSWORD and DEMO_USER_PASSWORD)
+docker compose --env-file .env.docker up --build -d
 ```
 
 Open http://localhost:8080. The backend image includes FFmpeg for the narrated videos.
 
 **The narration voice runs inside Docker.** The `voice` service (Kokoro) starts with the rest. It needs the two model files
-in the `voice/` folder (`kokoro-v1.0.onnx` and `voices-v1.0.bin`, see `voice/README.md`, step 2). Nothing else to set: the backend
+in the `backend/voice/` folder (`kokoro-v1.0.onnx` and `voices-v1.0.bin`, see `backend/voice/README.md`, step 2). Nothing else to set: the backend
 and worker reach it as `http://voice:8880/v1`. Check it with `docker compose logs voice`.
 
 **OpenMAIC: bundled or outside.** It is a separate project, so it is off by default. To run it in Docker too, put its folder
-(with Minet's `.env.local` and `openmaic.yml`, see `deploy/OPENMAIC.md`) next to this one (or set `OPENMAIC_DIR`), set
+(with Minet's `.env.local` and `openmaic.yml`, see `backend/deploy/OPENMAIC.md`) next to this one (or set `OPENMAIC_DIR`), set
 `OPENMAIC_URL_DOCKER=http://openmaic:3000` in `.env`, and start with `docker compose --profile openmaic up --build -d`.
 It then uses the same PostgreSQL server (database `openmaic`, created on the first start of an empty `db_data` volume;
 on an existing volume create it by hand: `CREATE ROLE openmaic LOGIN PASSWORD '...'; CREATE DATABASE openmaic OWNER openmaic;`).
@@ -86,7 +86,7 @@ To keep it outside Docker instead, leave it running on your computer or another 
 `host.docker.internal` (`RUNNING_IN_DOCKER` is set in `docker-compose.yml`). On Docker Desktop this reaches services
 listening on 127.0.0.1. On Linux the service must listen on an address the Docker bridge can reach, because one bound
 only to 127.0.0.1 cannot be reached from a container. After pulling new code run
-`docker compose up --build -d` again; the backend applies pending migrations on start. To run the tests, create the
+`docker compose --env-file .env.docker up --build -d` again; the backend applies pending migrations on start. To run the tests, create the
 test database once and then run pytest in the container:
 
 ```
@@ -159,7 +159,7 @@ up to 15 of the linked public pages (web pages, PDFs and text files) and saves t
 source document. It refuses private and local network addresses, including through redirects
 (`backend/app/integrations/web_material.py`). Pages that need a sign-in or only work with scripts cannot be read. Some
 sites, Wikipedia among them, answer only if `WEB_READER_CONTACT` is set in `backend/.env`. OpenMAIC reads about 150,000
-characters of source material (see `deploy/OPENMAIC.md`), so very long pages are shortened to fit.
+characters of source material (see `backend/deploy/OPENMAIC.md`), so very long pages are shortened to fit.
 
 ## Quiz answer order
 
@@ -194,12 +194,12 @@ worker after editing either file.
 
 ## Optional services
 
-**Narration voice.** Follow `voice/README.md` (a few commands and a 350 MB model download). Then
+**Narration voice.** Follow `backend/voice/README.md` (a few commands and a 350 MB model download). Then
 `KOKORO_URL=http://127.0.0.1:8880/v1` in `.env` (already the default). `KOKORO_VOICE` sets the default narrator;
 administrators can pick another voice per course on the course's *Details* tab.
 
 **AI course generation (OpenMAIC).** A separate project, installed next to this one with its own PostgreSQL. The full
-steps, configuration templates and the exact version are in [`deploy/OPENMAIC.md`](deploy/OPENMAIC.md). Then set
+steps, configuration templates and the exact version are in [`backend/deploy/OPENMAIC.md`](backend/deploy/OPENMAIC.md). Then set
 `OPENMAIC_BASE_URL=http://127.0.0.1:3000` in `.env`. Course generation shows as unavailable in the studio until this is set.
 
 ## Configuration
@@ -231,8 +231,8 @@ and never share it: it holds passwords and API keys. The main groups:
 1. Install the requirements above and start PostgreSQL (one server for Minet and OpenMAIC).
 2. `backend`: create the environment, `pip install -r requirements.txt`, create `.env`, run `python init_db.py` once.
 3. Build the website: `cd frontend`, `npm ci`, `npm run build`. This creates `frontend/dist`.
-4. Set up the voice (`voice/README.md`) and OpenMAIC (`deploy/OPENMAIC.md`) if you use them.
-5. Start everything: `powershell -ExecutionPolicy Bypass -File deploy\start-stack.ps1 -OpenMaicDir <folder> -PostgresHome <folder>`.
+4. Set up the voice (`backend/voice/README.md`) and OpenMAIC (`backend/deploy/OPENMAIC.md`) if you use them.
+5. Start everything: `powershell -ExecutionPolicy Bypass -File backend\deploy\start-stack.ps1 -OpenMaicDir <folder> -PostgresHome <folder>`.
    It starts PostgreSQL, voice, OpenMAIC, the API and the worker, skipping anything already running
    (details at the top of the script). The API runs without `--reload` and also serves the built website, so no separate
    web server is needed for the pages.
@@ -300,8 +300,8 @@ never call paid services and never reach a real voice or AI server.
 caches that make it very large. To send the project to someone, build a clean zip instead of zipping the folder:
 
 ```
-powershell -File deploy/make-share-zip.ps1      (Windows)
-sh deploy/make-share-zip.sh                      (Mac, Linux, Git Bash)
+powershell -File backend/deploy/make-share-zip.ps1      (Windows)
+sh backend/deploy/make-share-zip.sh                      (Mac, Linux, Git Bash)
 ```
 
 Both leave out every `.env` file (the `.env.example` files stay in), `.venv`, `node_modules`, `__pycache__`, `var/`,
@@ -317,5 +317,7 @@ and replace them (fal, Gemini image, SMTP, the AI endpoints and the OpenMAIC coo
 | `backend/backup.py`, `backend/restore.py` | back up and restore the database and files |
 | `backend/tests` | automated tests |
 | `frontend/src` | the website |
-| `voice/` | the narration voice server |
-| `deploy/` | start-up script and OpenMAIC setup (guide and configuration templates) |
+| `backend/voice/` | the narration voice server |
+| `backend/deploy/` | start-up script and OpenMAIC setup (guide and configuration templates) |
+| `backend/docker-compose.yml` | Docker setup (run `docker compose` from `backend/`; settings in `backend/.env.docker`) |
+| `backend/reference`, `backend/Instructions` | design references and course-writing notes |

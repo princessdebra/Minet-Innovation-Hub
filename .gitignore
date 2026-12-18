@@ -24,7 +24,7 @@ Dev 2 changes/
 backend/var/
 
 # Generated speech cache (rebuilt on demand)
-voice/cache/
+backend/voice/cache/
 
 # Model configuration for the bundled OpenMAIC (holds the gateway address)
-deploy/openmaic/openmaic.yml
+backend/deploy/openmaic/openmaic.yml

@@ -1,7 +1,7 @@
 # Builds a clean zip of the project that is safe to share: no .env files, no .venv, no node_modules.
 # Usage: powershell -File deploy/make-share-zip.ps1 [-Out ..\Minet-Innovation-Hub-share.zip]
 param([string]$Out = "..\Minet-Innovation-Hub-share.zip")
-$root = Resolve-Path (Join-Path $PSScriptRoot "..")
+$root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $Out = [System.IO.Path]::GetFullPath((Join-Path $root $Out))
 if (Test-Path $Out) { Remove-Item $Out }
 Add-Type -AssemblyName System.IO.Compression.FileSystem

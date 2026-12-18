@@ -19,10 +19,10 @@ param(
 )
 
 $ErrorActionPreference = 'Continue'
-$repo   = Split-Path -Parent $PSScriptRoot
-$backend = Join-Path $repo 'backend'
+$backend = Split-Path -Parent $PSScriptRoot
+$repo   = Split-Path -Parent $backend
 $py     = Join-Path $backend '.venv\Scripts\python.exe'
-$voice  = Join-Path $repo 'voice'
+$voice  = Join-Path $backend 'voice'
 $logs   = Join-Path $backend 'var'
 New-Item -ItemType Directory -Force $logs | Out-Null
 

@@ -2,7 +2,7 @@
 # Builds a clean zip of the project that is safe to share: no .env files, no .venv, no node_modules.
 # Usage: sh deploy/make-share-zip.sh [output.zip]
 set -e
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 OUT="${1:-../Minet-Innovation-Hub-share.zip}"
 rm -f "$OUT"
 zip -r -q "$OUT" . \

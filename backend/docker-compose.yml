@@ -1,6 +1,6 @@
 # Minet Innovation Hub: local Docker setup
-#   cp .env.docker.example .env      (then edit the passwords)
-#   docker compose up --build
+#   cp .env.docker.example .env.docker     (then edit the passwords)
+#   docker compose --env-file .env.docker up --build
 # Open http://localhost:8080
 
 services:
@@ -27,9 +27,9 @@ services:
       start_period: 10s
 
   backend:
-    build: ./backend
+    build: .
     restart: unless-stopped
-    env_file: .env
+    env_file: .env.docker
     environment:
       DB_HOST: db
       DB_PORT: "5432"
@@ -54,12 +54,12 @@ services:
 
   # Runs AI course generation jobs. It does nothing useful until OPENMAIC_BASE_URL is set.
   worker:
-    build: ./backend
+    build: .
     restart: unless-stopped
     command: ["python", "-m", "app.jobs.worker"]
     healthcheck:
       disable: true
-    env_file: .env
+    env_file: .env.docker
     environment:
       DB_HOST: db
       DB_PORT: "5432"
@@ -128,7 +128,7 @@ services:
       start_period: 40s
 
   frontend:
-    build: ./frontend
+    build: ../frontend
     restart: unless-stopped
     ports:
       - "${WEB_PORT:-8080}:8080"
